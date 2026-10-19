@@ -17,6 +17,8 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ShoppingCart implements Serializable {
+    private Long skuId;
+
 
     private static final long serialVersionUID = 1L;
 

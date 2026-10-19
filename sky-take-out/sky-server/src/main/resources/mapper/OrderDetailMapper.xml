@@ -5,15 +5,15 @@
 
     <insert id="insertBatch" parameterType="list">
         insert into order_detail
-        (name, order_id, product_id, spec_id, spec_info, number, amount, image)
+        (name, order_id, product_id, sku_id, spec_id, spec_info, number, amount, image)
         values
         <foreach collection="orderDetailList" item="od" separator=",">
-            (#{od.name}, #{od.orderId}, #{od.productId}, #{od.specId}, #{od.specInfo},
+            (#{od.name}, #{od.orderId}, #{od.productId}, #{od.skuId}, #{od.specId}, #{od.specInfo},
             #{od.number}, #{od.amount}, #{od.image})
         </foreach>
     </insert>
     <select id="selectByOrderIds" resultType="com.sky.entity.OrderDetail">
-        select id, name, image, order_id, product_id, spec_id, spec_info, number, amount
+        select id, name, image, order_id, product_id, sku_id, spec_id, spec_info, number, amount
         from order_detail where order_id in
         <foreach collection="orderIds" item="id" separator="," open="(" close=")">
             #{id}

@@ -12,6 +12,8 @@ import java.io.Serializable;
  */
 @Data
 public class StockCheckRecordDTO implements Serializable {
+    private Long skuId;
+
 
     //盘点计划ID
     private Long planId;

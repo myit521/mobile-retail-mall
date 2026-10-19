@@ -44,11 +44,12 @@ class StockCacheInvalidationTest {
     private AnnotationConfigApplicationContext context;
     private InventoryService service;
     private InventoryProductMapper products;
+    private com.sky.inventory.internal.persistence.InventorySkuMapper skus;
     private StockCheckRecordMapper records;
     private TransactionTemplate transaction;
     private Cache cache;
 
-    enum Mutation { DEDUCT, RETURN, ADJUST, CONFIRM }
+    enum Mutation { DEDUCT, RETURN, ADJUST, CONFIRM, TRANSFER }
 
     @BeforeEach
     void setUp() {
@@ -58,6 +59,7 @@ class StockCacheInvalidationTest {
         context.refresh();
         service = context.getBean(InventoryService.class);
         products = context.getBean(InventoryProductMapper.class);
+        skus = context.getBean(com.sky.inventory.internal.persistence.InventorySkuMapper.class);
         records = context.getBean(StockCheckRecordMapper.class);
         transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         cache = context.getBean(CacheManager.class).getCache(CacheConstant.PRODUCT_CACHE);
@@ -65,13 +67,16 @@ class StockCacheInvalidationTest {
         cache.put("category:1", staleProducts);
         cache.put("phoneModel:2", staleProducts);
 
-        when(products.selectProductForUpdate(7L)).thenReturn(Product.builder().id(7L).stock(8).build());
-        when(products.deductIfAvailable(7L, 2)).thenReturn(1);
+        when(products.selectProductForUpdate(7L)).thenReturn(Product.builder().id(7L).status(1).stock(8).build());
+        when(skus.adjustIfAvailable(7L, -2)).thenReturn(1);
         when(products.releaseOnce(9L, "ORDER_CLOSED")).thenReturn(1);
-        when(products.returnStock(7L, 2)).thenReturn(1);
-        when(products.adjustIfAvailable(7L, 2)).thenReturn(1);
+        when(skus.selectByProductIds(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(com.sky.entity.ProductSku.builder().id(7L).productId(7L).stock(8).price(java.math.BigDecimal.ONE).label("默认规格").enabled(1).isDefault(1).build()));
+        when(skus.adjustIfAvailable(7L, 2)).thenReturn(1);
+        when(skus.selectByIdForUpdate(7L)).thenReturn(com.sky.entity.ProductSku.builder().id(7L).productId(7L).stock(8).label("from").build());
+        when(skus.selectByIdForUpdate(8L)).thenReturn(com.sky.entity.ProductSku.builder().id(8L).productId(7L).stock(0).label("to").build());
+        when(skus.adjustIfAvailable(8L, 2)).thenReturn(1);
         when(records.selectById(9L)).thenReturn(StockCheckRecord.builder()
-                .id(9L).productId(7L).actualStock(10).diffQuantity(2)
+                .id(9L).productId(7L).skuId(7L).actualStock(10).diffQuantity(2)
                 .status(StockCheckRecord.STATUS_PENDING).build());
         when(records.confirmPending(9L)).thenReturn(1);
     }
@@ -83,7 +88,7 @@ class StockCacheInvalidationTest {
 
     @ParameterizedTest
     @EnumSource(Mutation.class)
-    void clearsBothProductListsOnlyAfterOuterTransactionCommits(Mutation mutation) {
+    void skuCommitOnlyInvalidates(Mutation mutation) {
         transaction.executeWithoutResult(status -> {
             mutate(mutation);
             assertBothListsCached();
@@ -116,9 +121,9 @@ class StockCacheInvalidationTest {
 
     @Test
     void returnWithoutUpdatedProductsKeepsProductListsCached() {
-        when(products.returnStock(7L, 2)).thenReturn(0);
+        when(products.selectProductForUpdate(7L)).thenReturn(null);
 
-        service.returnStock(9L, details());
+        service.returnStock(9L, List.of(OrderDetail.builder().productId(7L).number(2).build()));
 
         assertBothListsCached();
     }
@@ -138,13 +143,13 @@ class StockCacheInvalidationTest {
         assertDoesNotThrow(() -> transaction.executeWithoutResult(status ->
                 service.adjustStock(adjustment(2))));
 
-        verify(products).adjustIfAvailable(7L, 2);
+        verify(skus).adjustIfAvailable(7L, 2);
     }
 
     @Test
     void confirmationWithoutStockDifferenceKeepsProductListsCached() {
         when(records.selectById(9L)).thenReturn(StockCheckRecord.builder()
-                .id(9L).productId(7L).actualStock(8).diffQuantity(0)
+                .id(9L).productId(7L).skuId(7L).actualStock(8).diffQuantity(0)
                 .status(StockCheckRecord.STATUS_PENDING).build());
 
         service.confirmCheckRecord(9L);
@@ -163,6 +168,11 @@ class StockCacheInvalidationTest {
             case ADJUST:
                 service.adjustStock(adjustment(2));
                 break;
+            case TRANSFER:
+                var transfer = new com.sky.dto.StockTransferDTO(); transfer.setProductId(7L);
+                transfer.setFromSkuId(7L); transfer.setToSkuId(8L); transfer.setQuantity(2);
+                service.transferStock(transfer);
+                break;
             case CONFIRM:
                 service.confirmCheckRecord(9L);
                 break;
@@ -172,7 +182,7 @@ class StockCacheInvalidationTest {
     }
 
     private List<OrderDetail> details() {
-        return List.of(OrderDetail.builder().productId(7L).number(2).build());
+        return List.of(OrderDetail.builder().productId(7L).skuId(7L).specInfo("默认规格").amount(java.math.BigDecimal.ONE).number(2).build());
     }
 
     private StockAdjustDTO adjustment(int quantity) {

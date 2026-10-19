@@ -117,6 +117,10 @@ export default {
       productList: [],
       loadingModels: false,
       loadingProducts: false,
+      modelGeneration: 0,
+      productGeneration: 0,
+      listGeneration: 0,
+      pageUnloaded: false,
     };
   },
   computed: {
@@ -125,16 +129,27 @@ export default {
     },
   },
   onLoad() {
+    this.pageUnloaded = false;
     this.initPage();
+  },
+  onUnload() {
+    this.pageUnloaded = true;
+    this.listGeneration++;
+    this.modelGeneration++;
+    this.productGeneration++;
   },
   methods: {
     async initPage() {
       await this.loadPhoneModelList();
-      this.detectPhoneModel();
+      if (!this.pageUnloaded) this.detectPhoneModel();
     },
     async loadPhoneModelList() {
+      if (this.pageUnloaded) return;
+      const generation = ++this.listGeneration;
+      const isCurrent = () => !this.pageUnloaded && generation === this.listGeneration;
       try {
         const res = await getPhoneModelList();
+        if (!isCurrent()) return;
         if (res.code === 1) {
           const list = Array.isArray(res.data) ? res.data : [];
           this.phoneModelList = list;
@@ -144,6 +159,7 @@ export default {
           this.brandOptions = [];
         }
       } catch (e) {
+        if (!isCurrent()) return;
         this.phoneModelList = [];
         this.brandOptions = [];
         uni.showToast({
@@ -153,6 +169,7 @@ export default {
       }
     },
     detectPhoneModel() {
+      if (this.pageUnloaded) return;
       let model = "";
       try {
         if (typeof wx !== "undefined" && wx.getDeviceInfo) {
@@ -226,7 +243,8 @@ export default {
       await this.loadBrandModels(this.selectedBrand, this.matchedPhoneModel.id);
     },
     async selectBrand(brand) {
-      if (this.selectedBrand === brand) {
+      if (this.pageUnloaded) return;
+      if (brand && this.selectedBrand === brand) {
         return;
       }
       this.selectedBrand = brand;
@@ -236,10 +254,19 @@ export default {
       await this.loadBrandModels(brand);
     },
     async loadBrandModels(brand, selectedId) {
+      if (this.pageUnloaded) return;
+      const generation = ++this.modelGeneration;
+      const isCurrent = () => !this.pageUnloaded && generation === this.modelGeneration;
+      this.productGeneration++;
+      this.productList = [];
+      this.loadingProducts = false;
+      this.selectedPhoneModelId = "";
+      this.selectedPhoneModelName = "";
       this.loadingModels = true;
       this.modelOptions = [];
       try {
         const res = await getPhoneModelListByBrand({ brand });
+        if (!isCurrent()) return;
         if (res.code === 1) {
           this.modelOptions = Array.isArray(res.data) ? res.data : [];
           if (selectedId) {
@@ -252,21 +279,26 @@ export default {
           this.modelOptions = [];
         }
       } catch (e) {
+        if (!isCurrent()) return;
         this.modelOptions = [];
         uni.showToast({
           title: "型号列表加载失败",
           icon: "none",
         });
       } finally {
-        this.loadingModels = false;
+        if (isCurrent()) this.loadingModels = false;
       }
     },
     async selectPhoneModel(item) {
+      if (this.pageUnloaded) return;
       this.selectedPhoneModelId = item.id;
       this.selectedPhoneModelName = item.modelName;
       await this.loadProducts(item.id);
     },
     async loadProducts(phoneModelId) {
+      if (this.pageUnloaded) return;
+      const generation = ++this.productGeneration;
+      const isCurrent = () => !this.pageUnloaded && generation === this.productGeneration;
       const normalizeImage = (image) => {
         if (!image || typeof image !== 'string') {
           return '/static/imgDefault.png';
@@ -287,6 +319,7 @@ export default {
       this.productList = [];
       try {
         const res = await getProductListByPhoneModel({ phoneModelId });
+        if (!isCurrent()) return;
         if (res.code === 1) {
           this.productList = Array.isArray(res.data)
             ? res.data.map((item) => ({
@@ -298,13 +331,14 @@ export default {
           this.productList = [];
         }
       } catch (e) {
+        if (!isCurrent()) return;
         this.productList = [];
         uni.showToast({
           title: "推荐商品加载失败",
           icon: "none",
         });
       } finally {
-        this.loadingProducts = false;
+        if (isCurrent()) this.loadingProducts = false;
       }
     },
     handleProductImageError(item) {

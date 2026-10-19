@@ -2,6 +2,10 @@ package com.sky.order;
 
 import com.sky.context.BaseContext;
 import com.sky.entity.Orders;
+import com.sky.exception.BaseException;
+import com.sky.inventory.internal.application.StockServiceImpl;
+import com.sky.inventory.internal.persistence.InventoryProductMapper;
+import com.sky.inventory.internal.persistence.InventorySkuMapper;
 import com.sky.exception.OrderBusinessException;
 import com.sky.inventory.api.InventoryService;
 import com.sky.order.internal.application.OrderServiceImpl;
@@ -13,6 +17,7 @@ import com.sky.support.IntegrationTestBase;
 import com.sky.utils.WeChatPayUtil;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.SqlSessionFactoryBean;
@@ -43,6 +48,8 @@ import static org.mockito.Mockito.*;
 class OrderConditionalUpdateIT extends IntegrationTestBase {
     private OrderMapper mapper;
     private RefundRequestMapper refunds;
+    private OrderDetailMapper details;
+    private InventoryService realInventory;
     private JdbcTemplate jdbc;
     private TransactionTemplate transaction;
 
@@ -62,11 +69,22 @@ class OrderConditionalUpdateIT extends IntegrationTestBase {
         org.apache.ibatis.session.Configuration configuration = new org.apache.ibatis.session.Configuration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.addMapper(RefundRequestMapper.class);
+        configuration.addMapper(InventoryProductMapper.class);
+        configuration.addMapper(InventorySkuMapper.class);
         factory.setConfiguration(configuration);
-        factory.setMapperLocations(new ClassPathResource("mapper/OrderMapper.xml"));
+        factory.setMapperLocations(new ClassPathResource("mapper/OrderMapper.xml"),
+                new ClassPathResource("mapper/OrderDetailMapper.xml"),
+                new ClassPathResource("mapper/StockLogMapper.xml"));
         SqlSessionFactory sessionFactory = factory.getObject();
         mapper = new SqlSessionTemplate(sessionFactory).getMapper(OrderMapper.class);
         refunds = new SqlSessionTemplate(sessionFactory).getMapper(RefundRequestMapper.class);
+        SqlSessionTemplate session = new SqlSessionTemplate(sessionFactory);
+        details = session.getMapper(OrderDetailMapper.class);
+        var stock = new StockServiceImpl();
+        ReflectionTestUtils.setField(stock, "productMapper", session.getMapper(InventoryProductMapper.class));
+        ReflectionTestUtils.setField(stock, "skuMapper", session.getMapper(InventorySkuMapper.class));
+        ReflectionTestUtils.setField(stock, "stockLogMapper", session.getMapper(com.sky.inventory.internal.persistence.StockLogMapper.class));
+        realInventory = stock;
         transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         transaction.setTimeout(20);
@@ -148,6 +166,100 @@ class OrderConditionalUpdateIT extends IntegrationTestBase {
         assertThat(mapper.selectbyId(90001L).getStatus()).isEqualTo(2);
         assertThat(transaction.<Integer>execute(status -> mapper.transition(90001L, null, 2, 6, changedAt))).isEqualTo(1);
         assertThat(mapper.selectbyId(90001L).getCancelTime()).isEqualTo(changedAt);
+    }
+
+    @AfterEach
+    void cleanLegacyClosureFixture() {
+        BaseContext.clear();
+        jdbc.update("DELETE FROM order_detail WHERE order_id IN (90003,90004)");
+        jdbc.update("DELETE FROM stock_log WHERE order_id IN (90003,90004)");
+        jdbc.update("DELETE FROM stock_operation WHERE order_id IN (90003,90004)");
+        jdbc.update("DELETE FROM orders WHERE id IN (90003,90004)");
+        jdbc.update("DELETE FROM product_sku WHERE id IN (199001,199002)");
+        jdbc.update("DELETE FROM product WHERE id IN (99001,99002)");
+    }
+
+    @Test
+    void legacyNullIdentityCancellationClosesAndReturnsValidStockOnce() {
+        prepareLegacyClosure(90003L);
+        insertDetail(90003L, null, null, 4);
+        insertDetail(90003L, 999999L, null, 5);
+        insertDetail(90003L, 99001L, null, 2);
+        insertDetail(90003L, 99001L, 199002L, 1);
+        var payment = mock(WeChatPayUtil.class);
+        var service = realClosureService(payment);
+        BaseContext.setCurrentId(10L);
+        assertThat(org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                () -> transaction.execute(status -> service.userCancel(90003L))).getCode()).isEqualTo(1);
+        assertThat(mapper.selectbyId(90003L).getStatus()).isEqualTo(6);
+        assertThat(mapper.selectbyId(90003L).getCancelTime()).isNotNull();
+        assertClosureStockAndAudit();
+        transaction.executeWithoutResult(status -> realInventory.returnStock(90003L, details.selectByOrderId(90003L)));
+        assertClosureStockAndAudit();
+        assertThatThrownBy(() -> transaction.execute(status -> service.userCancel(90003L)))
+                .isInstanceOf(OrderBusinessException.class);
+        assertClosureStockAndAudit();
+        verifyNoInteractions(payment);
+    }
+
+    @Test
+    void legacyOrphanCancellationWithExplicitSkuMismatchRollsBack() {
+        prepareLegacyClosure(90004L);
+        var payment = mock(WeChatPayUtil.class);
+        var service = realClosureService(payment);
+        BaseContext.setCurrentId(10L);
+        for (Long parentId : java.util.Arrays.asList(null, 999999L, 99002L)) {
+            jdbc.update("DELETE FROM order_detail WHERE order_id=90004");
+            insertDetail(90004L, null, null, 4);
+            insertDetail(90004L, 99001L, null, 2);
+            insertDetail(90004L, parentId, 199002L, 1);
+            assertThatThrownBy(() -> transaction.execute(status -> service.userCancel(90004L)))
+                    .isInstanceOf(BaseException.class);
+            assertThat(mapper.selectbyId(90004L).getStatus()).isEqualTo(1);
+            assertThat(mapper.selectbyId(90004L).getCancelTime()).isNull();
+            assertThat(mapper.selectbyId(90004L).getCancelReason()).isNull();
+            assertThat(jdbc.queryForList("SELECT stock FROM product_sku WHERE id IN (199001,199002) ORDER BY id", Integer.class))
+                    .containsExactly(4, 5);
+            assertThat(jdbc.queryForObject("SELECT stock FROM product WHERE id=99001", Integer.class)).isEqualTo(9);
+            assertThat(jdbc.queryForObject("SELECT stock FROM product WHERE id=99002", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_log WHERE order_id=90004", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_operation WHERE order_id=90004", Integer.class)).isZero();
+        }
+        verifyNoInteractions(payment);
+    }
+
+    private void prepareLegacyClosure(long orderId) {
+        cleanLegacyClosureFixture();
+        jdbc.update("INSERT INTO orders(id,number,status,user_id,order_time,pay_status,amount) VALUES(?, ?, 1,10,NOW(),0,3.00)",
+                orderId, "legacy-closure-" + orderId);
+        jdbc.update("INSERT INTO product(id,name,category_id,price,stock,status) VALUES(99001,'legacy',1,1.00,9,1),(99002,'wrong-parent',1,1.00,0,1)");
+        jdbc.update("INSERT INTO product_sku(id,product_id,label,price,stock,enabled,is_default) "
+                + "VALUES(199001,99001,'default',1.00,4,0,1),(199002,99001,'variant',1.00,5,1,0)");
+    }
+
+    private void insertDetail(long orderId, Long productId, Long skuId, int number) {
+        jdbc.update("INSERT INTO order_detail(order_id,product_id,sku_id,name,number,amount) VALUES(?,?,?,'saved-name',?,1.00)",
+                orderId, productId, skuId, number);
+    }
+
+    private OrderServiceImpl realClosureService(WeChatPayUtil payment) {
+        var service = service(mapper, realInventory, payment);
+        ReflectionTestUtils.setField(service, "orderDetailMapper", details);
+        return service;
+    }
+
+    private void assertClosureStockAndAudit() {
+        assertThat(jdbc.queryForList("SELECT stock FROM product_sku WHERE id IN (199001,199002) ORDER BY id", Integer.class))
+                .containsExactly(6, 6);
+        assertThat(jdbc.queryForObject("SELECT stock FROM product WHERE id=99001", Integer.class)).isEqualTo(12);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_operation WHERE order_id=90003 AND action_key='ORDER_CLOSED'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForMap("SELECT quantity,outcome FROM stock_operation WHERE order_id=90003 AND action_key='ORDER_CLOSED'"))
+                .containsEntry("quantity", 3).containsEntry("outcome", "APPLIED");
+        var logs = jdbc.query("SELECT sku_id,product_id,change_quantity,before_stock,after_stock,change_type FROM stock_log WHERE order_id=90003 ORDER BY sku_id",
+                (rs, row) -> new long[] { rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5), rs.getLong(6) });
+        assertThat(logs).hasSize(2);
+        assertThat(logs.get(0)).containsExactly(199001L, 99001L, 2L, 4L, 6L, 3L);
+        assertThat(logs.get(1)).containsExactly(199002L, 99001L, 1L, 5L, 6L, 3L);
     }
 
     private Integer cancel(OrderServiceImpl service) {

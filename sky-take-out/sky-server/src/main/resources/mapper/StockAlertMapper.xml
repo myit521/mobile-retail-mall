@@ -4,9 +4,9 @@
 <mapper namespace="com.sky.inventory.internal.persistence.StockAlertMapper">
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        insert into stock_alert (product_id, product_name, current_stock, alert_threshold,
+        insert into stock_alert (product_id, sku_id, product_name, current_stock, alert_threshold,
                                  alert_status, alert_time)
-        values (#{productId}, #{productName}, #{currentStock}, #{alertThreshold},
+        values (#{productId}, #{skuId}, #{productName}, #{currentStock}, #{alertThreshold},
                 #{alertStatus}, #{alertTime})
     </insert>
 
@@ -27,12 +27,15 @@
     </update>
 
     <select id="selectPage" resultType="com.sky.vo.StockAlertVO">
-        select sa.id, sa.product_id, sa.product_name, sa.current_stock, sa.alert_threshold,
+        select sa.id, sa.product_id, sa.sku_id, s.label as sku_label, sa.product_name, sa.current_stock, sa.alert_threshold,
                sa.alert_status, sa.alert_time, sa.handle_time,
                e.name as handle_user_name
         from stock_alert sa
+        left join product_sku s on sa.sku_id=s.id
         left join employee e on sa.handle_user = e.id
         <where>
+            <if test="skuId != null">and sa.sku_id = #{skuId}</if>
+            <if test="productId != null">and sa.product_id = #{productId}</if>
             <if test="alertStatus != null">
                 and sa.alert_status = #{alertStatus}
             </if>

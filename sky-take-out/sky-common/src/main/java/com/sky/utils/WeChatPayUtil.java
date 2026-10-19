@@ -3,11 +3,13 @@ package com.sky.utils;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.sky.properties.WeChatProperties;
+import com.sky.exception.OrderBusinessException;
 import com.wechat.pay.contrib.apache.httpclient.WechatPayHttpClientBuilder;
 import com.wechat.pay.contrib.apache.httpclient.util.PemUtil;
 import org.apache.commons.lang.RandomStringUtils;
 import org.apache.http.HttpHeaders;
 import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.ContentType;
@@ -17,9 +19,7 @@ import org.apache.http.util.EntityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.security.PrivateKey;
@@ -28,7 +28,6 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.List;
 
 /**
  * 微信支付工具类
@@ -51,26 +50,20 @@ public class WeChatPayUtil {
      *
      * @return
      */
-    private CloseableHttpClient getClient() {
-        PrivateKey merchantPrivateKey = null;
-        try {
-            //merchantPrivateKey商户API私钥，如何加载商户API私钥请看常见问题
-            merchantPrivateKey = PemUtil.loadPrivateKey(new FileInputStream(new File(weChatProperties.getPrivateKeyFilePath())));
-            //加载平台证书文件
-            X509Certificate x509Certificate = PemUtil.loadCertificate(new FileInputStream(new File(weChatProperties.getWeChatPayCertFilePath())));
-            //wechatPayCertificates微信支付平台证书列表。你也可以使用后面章节提到的“定时更新平台证书功能”，而不需要关心平台证书的来龙去脉
-            List<X509Certificate> wechatPayCertificates = Arrays.asList(x509Certificate);
-
+    private CloseableHttpClient getClient() throws IOException {
+        try (FileInputStream privateKey = new FileInputStream(weChatProperties.getPrivateKeyFilePath());
+             FileInputStream certificate = new FileInputStream(weChatProperties.getWeChatPayCertFilePath())) {
+            PrivateKey merchantPrivateKey = PemUtil.loadPrivateKey(privateKey);
+            X509Certificate x509Certificate = PemUtil.loadCertificate(certificate);
             WechatPayHttpClientBuilder builder = WechatPayHttpClientBuilder.create()
                     .withMerchant(weChatProperties.getMchid(), weChatProperties.getMchSerialNo(), merchantPrivateKey)
-                    .withWechatPay(wechatPayCertificates);
-
-            // 通过WechatPayHttpClientBuilder构造的HttpClient，会自动的处理签名和验签
-            CloseableHttpClient httpClient = builder.build();
-            return httpClient;
-        } catch (FileNotFoundException e) {
-            e.printStackTrace();
-            return null;
+                    .withWechatPay(Arrays.asList(x509Certificate));
+            builder.setDefaultRequestConfig(RequestConfig.custom()
+                    .setConnectTimeout(5000)
+                    .setConnectionRequestTimeout(5000)
+                    .setSocketTimeout(10000)
+                    .build());
+            return builder.build();
         }
     }
 
@@ -82,22 +75,17 @@ public class WeChatPayUtil {
      * @return
      */
     private String post(String url, String body) throws Exception {
-        CloseableHttpClient httpClient = getClient();
-
         HttpPost httpPost = new HttpPost(url);
         httpPost.addHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.toString());
         httpPost.addHeader(HttpHeaders.CONTENT_TYPE, ContentType.APPLICATION_JSON.toString());
         httpPost.addHeader("Wechatpay-Serial", weChatProperties.getMchSerialNo());
         httpPost.setEntity(new StringEntity(body, "UTF-8"));
 
-        CloseableHttpResponse response = httpClient.execute(httpPost);
-        try {
+        try (CloseableHttpClient httpClient = getClient();
+             CloseableHttpResponse response = httpClient.execute(httpPost)) {
             String bodyAsString = response.getEntity() == null ? "" : EntityUtils.toString(response.getEntity());
             requireSuccess(response.getStatusLine().getStatusCode(), bodyAsString);
             return bodyAsString;
-        } finally {
-            httpClient.close();
-            response.close();
         }
     }
 
@@ -108,21 +96,27 @@ public class WeChatPayUtil {
      * @return
      */
     private String get(String url) throws Exception {
-        CloseableHttpClient httpClient = getClient();
-
         HttpGet httpGet = new HttpGet(url);
         httpGet.addHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.toString());
         httpGet.addHeader(HttpHeaders.CONTENT_TYPE, ContentType.APPLICATION_JSON.toString());
         httpGet.addHeader("Wechatpay-Serial", weChatProperties.getMchSerialNo());
 
-        CloseableHttpResponse response = httpClient.execute(httpGet);
-        try {
+        try (CloseableHttpClient httpClient = getClient();
+             CloseableHttpResponse response = httpClient.execute(httpGet)) {
             String bodyAsString = response.getEntity() == null ? "" : EntityUtils.toString(response.getEntity());
             requireSuccess(response.getStatusLine().getStatusCode(), bodyAsString);
             return bodyAsString;
-        } finally {
-            httpClient.close();
-            response.close();
+        }
+    }
+
+    public static int toMinorUnits(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new OrderBusinessException("金额必须为正数且精确到分");
+        }
+        try {
+            return amount.movePointRight(2).intValueExact();
+        } catch (ArithmeticException invalidAmount) {
+            throw new OrderBusinessException("金额必须精确到分且不超过21474836.47元");
         }
     }
 
@@ -169,7 +163,7 @@ public class WeChatPayUtil {
         jsonObject.put("notify_url", weChatProperties.getNotifyUrl());
 
         JSONObject amount = new JSONObject();
-        amount.put("total", total.multiply(new BigDecimal(100)).setScale(2, BigDecimal.ROUND_HALF_UP).intValue());
+        amount.put("total", toMinorUnits(total));
         amount.put("currency", "CNY");
 
         jsonObject.put("amount", amount);
@@ -193,6 +187,7 @@ public class WeChatPayUtil {
      * @return
      */
     public JSONObject pay(String orderNum, BigDecimal total, String description, String openid) throws Exception {
+        toMinorUnits(total);
         //统一下单，生成预支付交易单
         String bodyAsString = jsapi(orderNum, total, description, openid);
         //解析返回结果
@@ -217,7 +212,9 @@ public class WeChatPayUtil {
             byte[] message = signMessage.getBytes();
 
             Signature signature = Signature.getInstance("SHA256withRSA");
-            signature.initSign(PemUtil.loadPrivateKey(new FileInputStream(new File(weChatProperties.getPrivateKeyFilePath()))));
+            try (FileInputStream privateKey = new FileInputStream(weChatProperties.getPrivateKeyFilePath())) {
+                signature.initSign(PemUtil.loadPrivateKey(privateKey));
+            }
             signature.update(message);
             String packageSign = Base64.getEncoder().encodeToString(signature.sign());
 
@@ -244,13 +241,16 @@ public class WeChatPayUtil {
      * @return
      */
     public String refund(String outTradeNo, String outRefundNo, BigDecimal refund, BigDecimal total) throws Exception {
+        int refundMinor = toMinorUnits(refund);
+        int totalMinor = toMinorUnits(total);
+        if (refundMinor > totalMinor) throw new OrderBusinessException("退款金额不能超过订单金额");
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("out_trade_no", outTradeNo);
         jsonObject.put("out_refund_no", outRefundNo);
 
         JSONObject amount = new JSONObject();
-        amount.put("refund", refund.multiply(new BigDecimal(100)).setScale(2, BigDecimal.ROUND_HALF_UP).intValue());
-        amount.put("total", total.multiply(new BigDecimal(100)).setScale(2, BigDecimal.ROUND_HALF_UP).intValue());
+        amount.put("refund", refundMinor);
+        amount.put("total", totalMinor);
         amount.put("currency", "CNY");
 
         jsonObject.put("amount", amount);

@@ -21,6 +21,15 @@ UPDATE product SET category_id=@PERF_CATEGORY_ID, price=1.00, stock=1000000, sta
 WHERE name=@PERF_PRODUCT_NAME AND model=@PERF_RUN_ID;
 SET @PERF_PRODUCT_ID = (SELECT id FROM product WHERE name=@PERF_PRODUCT_NAME AND model=@PERF_RUN_ID LIMIT 1);
 
+INSERT INTO product_sku(product_id, label, price, stock, enabled, is_default)
+SELECT @PERF_PRODUCT_ID, '默认规格', 1.00, 1000000, 1, 1
+WHERE @PERF_PRODUCT_ID IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM product_sku WHERE product_id=@PERF_PRODUCT_ID AND is_default=1);
+UPDATE product_sku s JOIN product p ON p.id=s.product_id
+SET s.price=1.00, s.stock=1000000, s.enabled=1
+WHERE p.id=@PERF_PRODUCT_ID AND p.name=@PERF_PRODUCT_NAME AND p.model=@PERF_RUN_ID AND s.is_default=1;
+
+
 INSERT INTO user(openid, name, create_time)
 SELECT CONCAT('perf-', @PERF_RUN_ID, '-', worker_no), CONCAT('PERF-', @PERF_RUN_ID, '-', worker_no), NOW()
 FROM perf_worker w
@@ -36,7 +45,12 @@ WHERE o.remark LIKE CONCAT('PERF:', @PERF_RUN_ID, ':%') AND u.openid LIKE CONCAT
 
 SELECT 'VALIDATION',
        (SELECT COUNT(*) FROM category WHERE name=@PERF_CATEGORY_NAME),
-       (SELECT COUNT(*) FROM product WHERE name=@PERF_PRODUCT_NAME AND model=@PERF_RUN_ID),
+       (SELECT COUNT(*) FROM product p WHERE p.name=@PERF_PRODUCT_NAME AND p.model=@PERF_RUN_ID
+          AND p.status=1 AND p.price=1.00 AND p.stock=1000000
+          AND (SELECT COUNT(*) FROM product_sku s WHERE s.product_id=p.id)=1
+          AND EXISTS (SELECT 1 FROM product_sku s WHERE s.product_id=p.id AND s.is_default=1
+                      AND s.enabled=1 AND s.price=1.00 AND s.stock=1000000)
+          AND (SELECT SUM(s.stock) FROM product_sku s WHERE s.product_id=p.id)=p.stock),
        (SELECT COUNT(*) FROM user WHERE openid LIKE CONCAT('perf-', @PERF_RUN_ID, '-%'));
 SELECT 'WORKER', w.worker_no, u.id, @PERF_CATEGORY_ID, @PERF_PRODUCT_ID
 FROM perf_worker w JOIN user u ON u.openid=CONCAT('perf-', @PERF_RUN_ID, '-', w.worker_no)

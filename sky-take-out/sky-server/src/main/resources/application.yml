@@ -25,6 +25,10 @@ management:
       enabled: true
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 4
   profiles:
     active: dev
   mvc:

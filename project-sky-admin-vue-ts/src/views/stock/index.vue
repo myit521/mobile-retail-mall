@@ -17,7 +17,7 @@
       <el-table v-if="productList.length" :data="productList" stripe class="tableBox">
         <el-table-column prop="name" label="商品名称" />
         <el-table-column prop="categoryName" label="分类" />
-        <el-table-column label="当前库存">
+        <el-table-column label="商品总库存">
           <template slot-scope="scope">
             <span :style="{ color: isLowStock(scope.row) ? '#f56c6c' : '' }">
               {{ scope.row.stock || 0 }}
@@ -25,10 +25,16 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="规格库存">
+          <template slot-scope="scope">
+            <div v-for="sku in scope.row.skus" :key="sku.id">{{ sku.label }}{{ sku.enabled === 0 ? '（停用）' : '' }}：{{ sku.stock }}</div>
+          </template>
+        </el-table-column>
         <el-table-column prop="alertThreshold" label="预警阈值" />
         <el-table-column label="操作" align="center" width="160">
           <template slot-scope="scope">
             <el-button type="text" class="blueBug" @click="openAdjust(scope.row)">调整库存</el-button>
+            <el-button type="text" class="blueBug" @click="openTransfer(scope.row)">分配库存</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -52,6 +58,9 @@
       </div>
       <el-table v-if="alertList.length" :data="alertList" stripe class="tableBox">
         <el-table-column prop="productName" label="商品名称" />
+        <el-table-column label="规格">
+          <template slot-scope="scope">{{ inventoryLabel(scope.row) }}</template>
+        </el-table-column>
         <el-table-column prop="currentStock" label="当前库存" />
         <el-table-column prop="alertThreshold" label="预警阈值" />
         <el-table-column prop="alertTime" label="预警时间" min-width="110" />
@@ -87,6 +96,9 @@
       </div>
       <el-table v-if="logList.length" :data="logList" stripe class="tableBox">
         <el-table-column prop="productName" label="商品名称" />
+        <el-table-column label="规格">
+          <template slot-scope="scope">{{ inventoryLabel(scope.row) }}</template>
+        </el-table-column>
         <el-table-column label="变动类型">
           <template slot-scope="scope">
             <span :style="{ color: scope.row.changeType === 1 ? '#67c23a' : '#f56c6c' }">
@@ -120,8 +132,12 @@
         <el-form-item label="商品名称：">
           <span>{{ adjustData.productName }}</span>
         </el-form-item>
-        <el-form-item label="当前库存：">
-          <span>{{ adjustData.currentStock }}</span>
+        <el-form-item label="商品总库存："><span>{{ adjustData.currentStock }}</span></el-form-item>
+        <el-form-item label="选择规格：">
+          <el-select v-model="adjustData.skuId" placeholder="请选择具体规格">
+            <el-option v-for="sku in inventorySkus" :key="sku.id" :value="sku.id" :label="sku.label + (sku.enabled === 0 ? '（停用）' : '') + ' / 库存 ' + sku.stock" />
+          </el-select>
+          <div v-if="adjustSku">{{ adjustSku.label }} 库存：{{ adjustSku.stock }}</div>
         </el-form-item>
         <el-form-item label="调整数量：" prop="changeQuantity">
           <el-input-number v-model="adjustData.changeQuantity" placeholder="正数为入库，负数为出库" />
@@ -133,7 +149,28 @@
       </el-form>
       <span slot="footer" class="dialog-footer">
         <el-button @click="adjustVisible = false">取 消</el-button>
-        <el-button type="primary" @click="submitAdjust">确 定</el-button>
+        <el-button type="primary" :loading="adjustSubmitting" :disabled="!adjustData.skuId || adjustSubmitting" @click="submitAdjust">确 定</el-button>
+      </span>
+    </el-dialog>
+    <el-dialog title="同商品规格库存分配" :visible.sync="transferVisible" width="40%">
+      <el-form label-width="110px">
+        <el-form-item label="商品：">{{ transferProductName }}（总库存 {{ transferProductStock }}）</el-form-item>
+        <el-form-item label="来源规格：">
+          <el-select v-model="transferData.fromSkuId" placeholder="请选择来源规格">
+            <el-option v-for="sku in inventorySkus" :key="sku.id" :value="sku.id" :label="sku.label + ' / 库存 ' + sku.stock" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标规格：">
+          <el-select v-model="transferData.toSkuId" placeholder="请选择目标规格">
+            <el-option v-for="sku in inventorySkus" :key="sku.id" :value="sku.id" :disabled="sku.id === transferData.fromSkuId" :label="sku.label + ' / 库存 ' + sku.stock" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="分配数量："><el-input-number v-model="transferData.quantity" :min="1" :max="2147483647" /></el-form-item>
+        <el-form-item label="备注："><el-input v-model="transferData.remark" maxlength="200" /></el-form-item>
+      </el-form>
+      <span slot="footer">
+        <el-button :disabled="transferSubmitting" @click="transferVisible = false">取消</el-button>
+        <el-button type="primary" :loading="transferSubmitting" :disabled="transferSubmitting || !transferData.fromSkuId || !transferData.toSkuId" @click="submitTransfer">确认分配</el-button>
       </span>
     </el-dialog>
   </div>
@@ -141,8 +178,8 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
-import { getProductPage } from '@/api/product'
-import { adjustStock, getStockLogs, getStockAlerts, handleStockAlert } from '@/api/stock'
+import { getProductPage, queryProductById } from '@/api/product'
+import { transferStock, adjustStock, getStockLogs, getStockAlerts, handleStockAlert } from '@/api/stock'
 import Empty from '@/components/Empty/index.vue'
 
 @Component({
@@ -174,9 +211,18 @@ export default class extends Vue {
   private logPageSize = 10
 
   // 调整
+  private inventorySkus: any[] = []
+  private inventoryVersion = 0
+  private adjustSubmitting = false
+  private transferVisible = false
+  private transferSubmitting = false
+  private transferProductName = ''
+  private transferProductStock = 0
+  private transferData: any = { productId: null, fromSkuId: null, toSkuId: null, quantity: 1, remark: '' }
   private adjustVisible = false
   private adjustData: any = {
     productId: '',
+    skuId: null,
     productName: '',
     currentStock: 0,
     changeQuantity: 0,
@@ -257,22 +303,77 @@ export default class extends Vue {
     }
   }
 
-  private openAdjust(row: any) {
+  get adjustSku() {
+    return this.inventorySkus.find((sku: any) => sku.id === this.adjustData.skuId)
+  }
+
+  private inventoryLabel(row: any) {
+    return row.skuLabel || (row.skuId ? '规格 #' + row.skuId : '历史默认规格')
+  }
+
+  private async loadInventory(productId: number) {
+    const version = ++this.inventoryVersion
+    this.inventorySkus = []
+    try {
+      const res: any = await queryProductById(productId)
+      if (version !== this.inventoryVersion) return
+      if (res.data.code !== 1) throw new Error(res.data.msg || '规格加载失败')
+      this.inventorySkus = res.data.data.skus || []
+    } catch (err) {
+      if (version === this.inventoryVersion) this.$message.error((err as any).message)
+    }
+  }
+
+  private async openTransfer(row: any) {
+    this.transferData = { productId: row.id, fromSkuId: null, toSkuId: null, quantity: 1, remark: '' }
+    this.transferProductName = row.name
+    this.transferProductStock = row.stock || 0
+    this.transferVisible = true
+    await this.loadInventory(row.id)
+  }
+
+  private async submitTransfer() {
+    const d = this.transferData
+    if (this.transferSubmitting) return
+    if (!d.fromSkuId || !d.toSkuId || d.fromSkuId === d.toSkuId || !Number.isInteger(d.quantity) || d.quantity <= 0) {
+      this.$message.error('请选择不同规格并填写正整数数量')
+      return
+    }
+    this.transferSubmitting = true
+    try {
+      const res: any = await transferStock({ ...d, remark: d.remark.trim() || '规格库存分配' })
+      if (res.data.code !== 1) throw new Error(res.data.msg || '分配失败')
+      this.$message.success('库存分配成功！')
+      this.transferVisible = false
+      await this.loadProducts()
+    } catch (err) {
+      this.$message.error((err as any).message)
+    } finally {
+      this.transferSubmitting = false
+    }
+  }
+
+  private async openAdjust(row: any) {
     this.adjustData = {
       productId: row.id,
+      skuId: null,
       productName: row.name,
       currentStock: row.stock || 0,
       changeQuantity: 0,
       remark: ''
     }
     this.adjustVisible = true
+    await this.loadInventory(row.id)
   }
 
   private submitAdjust() {
+    if (this.adjustSubmitting || !this.adjustSku) return
     this.$refs.adjustForm.validate((valid: boolean) => {
-      if (!valid) return
+      if (!valid || this.adjustSubmitting) return
+      this.adjustSubmitting = true
       adjustStock({
         productId: this.adjustData.productId,
+        skuId: this.adjustData.skuId,
         quantity: this.adjustData.changeQuantity,
         remark: this.adjustData.remark.trim() || '手动调整'
       })
@@ -286,6 +387,7 @@ export default class extends Vue {
           }
         })
         .catch((err: any) => this.$message.error('请求出错：' + err.message))
+        .finally(() => { this.adjustSubmitting = false })
     })
   }
 

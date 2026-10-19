@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class StockCheckRecord implements Serializable {
+    private Long skuId;
+
 
     // 记录状态常量
     public static final Integer STATUS_PENDING = 0;    // 待确认

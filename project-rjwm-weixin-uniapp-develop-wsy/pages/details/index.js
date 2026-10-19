@@ -23,6 +23,8 @@ export default {
 			timeout: false,
 			orderId: null,
 			times: null,
+			pageUnloaded: false,
+			detailGeneration: 0,
 			phone: ""
 		}
 	},
@@ -74,16 +76,28 @@ export default {
 	//   组件
 	components: { Status, OrderDetail, StoreInfo, OrderInfo },
 	onLoad(options) {
+		this.pageUnloaded = false
 		this.getBaseData(options.orderId)
 	},
 
+	onUnload() {
+		this.pageUnloaded = true
+		this.detailGeneration++
+		clearTimeout(this.times)
+		this.times = null
+	},
 	methods: {
 		...mapMutations(['initdishListMut']),
 		...mapState(['orderListData']),
 		// 获取订单详情
 		getBaseData(id) {
-			getOrderDetail(id).then(res => {
+			if (this.pageUnloaded) return
+			const generation = ++this.detailGeneration
+			return getOrderDetail(id).then(res => {
+				if (this.pageUnloaded || generation !== this.detailGeneration) return
 				if (res.code === 1) {
+					clearTimeout(this.times)
+					this.times = null
 					this.orderDetailsData = res.data
 					const orderDetailList = Array.isArray(this.orderDetailsData.orderDetailList)
 						? this.orderDetailsData.orderDetailList.map((item) => ({
@@ -101,7 +115,9 @@ export default {
 
 		// 取消订单接口
 		cancel(type, obj) {
-			cancelOrder(obj.id).then(res => {
+			if (this.pageUnloaded) return
+			return cancelOrder(obj.id).then(res => {
+				if (this.pageUnloaded) return
 				if (res.code === 1) {
 					this.showConfirm = true
 					this.textTip = '当前订单已取消！'
@@ -152,12 +168,15 @@ export default {
 		},
 		// 订单倒计时
 		runTimeBack(time) {
+			clearTimeout(this.times)
+			this.times = null
+			if (this.pageUnloaded) return
 			const end = Date.parse(time.replace(/-/g, "/"))
 
 			const now = Date.parse(new Date())
 			const m15 = 15 * 60 * 1000
 			const msec = m15 - (now - end)
-			if (msec < 0) {
+			if (msec <= 0) {
 				this.timeout = true
 				clearTimeout(this.times)
 				this.cancel('center', this.orderDetailsData) //超时的时候取消订单
@@ -197,6 +216,7 @@ export default {
 			})
 		},
 		openPopup(type) {
+			if (this.pageUnloaded) return
 			this.$refs.commonPopup.open(type)
 		},
 		// 当前版本不开放线上售后入口

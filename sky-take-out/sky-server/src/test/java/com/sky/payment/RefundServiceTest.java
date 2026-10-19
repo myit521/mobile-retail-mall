@@ -16,6 +16,33 @@ import static org.mockito.Mockito.*;
 
 class RefundServiceTest {
     @Test
+    void timeoutRemainsRetryableAndDoesNotSkipNextRefund() throws Exception {
+        RefundRequestMapper mapper = mock(RefundRequestMapper.class);
+        WeChatPayUtil wechat = mock(WeChatPayUtil.class);
+        var settlement = mock(com.sky.payment.internal.refund.RefundSettlementService.class);
+        RefundService service = new RefundService(mapper, wechat, settlement);
+        RefundRequest first = pending("R1", "order-1"), second = pending("R2", "order-2");
+        when(mapper.due(any())).thenReturn(java.util.List.of(first, second), java.util.List.of(first));
+        when(mapper.find("R1")).thenReturn(first); when(mapper.find("R2")).thenReturn(second);
+        when(wechat.refund("order-1","R1",BigDecimal.ONE,BigDecimal.ONE))
+                .thenThrow(new java.net.SocketTimeoutException("timeout"))
+                .thenReturn("{\"out_refund_no\":\"R1\",\"out_trade_no\":\"order-1\",\"status\":\"PROCESSING\"}");
+        when(wechat.refund("order-2","R2",BigDecimal.ONE,BigDecimal.ONE))
+                .thenReturn("{\"out_refund_no\":\"R2\",\"out_trade_no\":\"order-2\",\"status\":\"PROCESSING\"}");
+        service.retryUnfinished();
+        verify(mapper,never()).markProcessing("R1"); verify(mapper).markProcessing("R2");
+        verifyNoInteractions(settlement);
+        service.retryUnfinished();
+        verify(wechat,times(2)).refund("order-1","R1",BigDecimal.ONE,BigDecimal.ONE);
+        verify(mapper).markProcessing("R1"); verifyNoInteractions(settlement);
+    }
+
+    private RefundRequest pending(String refund, String order) {
+        RefundRequest row = new RefundRequest(); row.setOutRefundNo(refund); row.setOrderNumber(order);
+        row.setAmount(BigDecimal.ONE); row.setStatus("PENDING"); return row;
+    }
+
+    @Test
     void refundIntentRequiresAnActiveOrderTransaction() {
         RefundRequestMapper mapper = mock(RefundRequestMapper.class);
         WeChatPayUtil wechat = mock(WeChatPayUtil.class);

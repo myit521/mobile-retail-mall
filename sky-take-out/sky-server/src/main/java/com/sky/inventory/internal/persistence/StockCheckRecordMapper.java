@@ -21,7 +21,7 @@ public interface StockCheckRecordMapper {
      * @param planId
      * @return
      */
-    @Select("select id, plan_id, product_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where plan_id = #{planId} order by create_time desc")
+    @Select("select id, plan_id, product_id, sku_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where plan_id = #{planId} order by create_time desc")
     List<StockCheckRecord> selectByPlanId(Long planId);
 
     /**
@@ -29,7 +29,7 @@ public interface StockCheckRecordMapper {
      * @param id
      * @return
      */
-    @Select("select id, plan_id, product_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where id = #{id}")
+    @Select("select id, plan_id, product_id, sku_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where id = #{id}")
     StockCheckRecord selectById(Long id);
 
     /**

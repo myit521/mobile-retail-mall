@@ -11,6 +11,7 @@
             <if test="productId != null">
                 product_id = #{productId},
             </if>
+            <if test="skuId != null">sku_id = #{skuId},</if>
             <if test="specInfo != null">
                 spec_info = #{specInfo},
             </if>
@@ -34,7 +35,8 @@
     <update id="update">
             update shopping_cart
             <set>
-                <if test="specInfo != null">
+                <if test="skuId != null">sku_id = #{skuId},</if>
+            <if test="specInfo != null">
                     spec_info = #{specInfo},
                 </if>
                 <if test="number != null">
@@ -45,9 +47,9 @@
     </update>
 <!--    查询-->
     <sql id="cartColumns">
-        select c.id, c.name, c.image, c.user_id, c.product_id, c.spec_info, c.number,
-               coalesce(p.price, c.amount) as amount, c.create_time
-        from shopping_cart c left join product p on p.id = c.product_id
+        select c.id, c.name, c.image, c.user_id, c.product_id, c.sku_id, c.spec_info, c.number,
+               coalesce(s.price, c.amount) as amount, c.create_time
+        from shopping_cart c left join product_sku s on s.id = c.sku_id and s.product_id = c.product_id
     </sql>
     <sql id="cartList">
         <include refid="cartColumns"/>
@@ -58,6 +60,7 @@
             <if test="productId != null">
                 and c.product_id = #{productId}
             </if>
+            <if test="skuId != null">and c.sku_id = #{skuId}</if>
             <if test="specInfo != null">
                 and c.spec_info = #{specInfo}
             </if>
@@ -70,15 +73,20 @@
     <select id="selectItemForUpdate" resultType="com.sky.entity.ShoppingCart">
         <include refid="cartColumns"/>
         where c.user_id = #{userId} and c.product_id = #{productId}
-        <choose>
-            <when test="specInfo != null and specInfo != ''">
-                and c.spec_info = #{specInfo}
-            </when>
-            <otherwise>
-                and (c.spec_info is null or c.spec_info = '')
-            </otherwise>
-        </choose>
-        order by c.create_time desc
+        and (c.sku_id = #{skuId} or (c.sku_id is null
+            and exists(select 1 from product_sku d where d.id=#{skuId} and d.product_id=c.product_id and d.is_default=1)
+            and not exists(select 1 from product_sku v where v.product_id=c.product_id and v.is_default=0)))
+        order by c.create_time, c.id
         for update
     </select>
+    <select id="selectByUserAndIds" resultType="com.sky.entity.ShoppingCart">
+        <include refid="cartColumns"/>
+        where c.user_id = #{userId} and c.id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        order by c.id
+    </select>
+    <delete id="deleteByUserAndIds">
+        delete from shopping_cart where user_id = #{userId} and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
 </mapper>

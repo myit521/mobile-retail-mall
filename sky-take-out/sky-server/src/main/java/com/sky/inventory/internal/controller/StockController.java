@@ -27,6 +27,12 @@ public class StockController {
     @Autowired
     private InventoryService stockService;
 
+    @PostMapping("/transfer")
+    public Result<Void> transfer(@RequestBody com.sky.dto.StockTransferDTO dto) {
+        stockService.transferStock(dto);
+        return Result.success();
+    }
+
     /**
      * 手动调整库存
      */

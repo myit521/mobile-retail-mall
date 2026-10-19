@@ -3,6 +3,8 @@ package com.sky.order.internal.controller.user;
 import com.sky.dto.OrdersPageQueryDTO;
 import com.sky.dto.OrdersPaymentDTO;
 import com.sky.dto.OrdersSubmitDTO;
+import com.sky.dto.OrderPreviewDTO;
+import com.sky.vo.OrderPreviewVO;
 import com.sky.order.api.OrderApplicationService;
 import com.sky.result.PageResult;
 import com.sky.result.Result;
@@ -30,6 +32,11 @@ public class OrderController {
      * @param ordersSubmitDTO
      * @return
      */
+    @PostMapping("/preview")
+    public Result<OrderPreviewVO> preview(@Valid @RequestBody OrderPreviewDTO request) {
+        return Result.success(orderService.preview(request));
+    }
+
     @PostMapping("submit")
     @ApiOperation("用户下单")
     public Result<OrderSubmitVO> submit(@RequestBody @Valid OrdersSubmitDTO ordersSubmitDTO) {

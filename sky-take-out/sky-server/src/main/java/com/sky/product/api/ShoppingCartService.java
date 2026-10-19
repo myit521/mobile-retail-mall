@@ -3,6 +3,7 @@ package com.sky.product.api;
 import com.sky.dto.ShoppingCartDTO;
 import com.sky.entity.ShoppingCart;
 import com.sky.entity.OrderDetail;
+import com.sky.vo.ShoppingCartVO;
 
 import java.util.List;
 
@@ -14,6 +15,11 @@ public interface ShoppingCartService {
      * 添加购物车
      * @param shoppingCartDTO 购物车数据
      */
+    List<ShoppingCartVO> listWithAvailability();
+    List<ShoppingCart> listSelected(List<Long> cartIds);
+    void removeById(Long id);
+    void cleanSelected(List<Long> cartIds);
+
     void add(ShoppingCartDTO shoppingCartDTO);
 
     /**

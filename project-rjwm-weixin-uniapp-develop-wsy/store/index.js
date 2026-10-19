@@ -8,6 +8,7 @@ const store = new Vuex.Store({
 		storeInfo: {}, // 店铺请求的id信息
 		shopInfo: '',  // 店铺详细信息
 		orderListData: [],// 商品清单信息
+		checkoutCartIds: [],
 		baseUserInfo: '', // 存储获取的用户微信的信息（用户名、头像）
 		lodding: false,
 		sessionId: '',
@@ -20,6 +21,9 @@ const store = new Vuex.Store({
 		remarkData: '',//备注
 	},
 	mutations: {
+		setCheckoutCartIds(state, ids) {
+			state.checkoutCartIds = ids.slice()
+		},
 		setStoreInfo(state, provider) {
 			state.storeInfo = provider
 		},

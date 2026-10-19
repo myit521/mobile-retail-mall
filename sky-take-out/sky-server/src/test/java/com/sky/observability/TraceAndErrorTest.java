@@ -1,6 +1,22 @@
 package com.sky.observability;
 
 import com.sky.exception.UserNotLoginException;
+import com.sky.exception.AccountNotFoundException;
+import com.sky.exception.PasswordErrorException;
+import com.sky.auth.internal.application.EmployeeServiceImpl;
+import com.sky.auth.internal.application.LoginAttemptService;
+import com.sky.auth.internal.persistence.EmployeeMapper;
+import com.sky.dto.EmployeeLoginDTO;
+import com.sky.entity.Employee;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import com.sky.handler.GlobalExceptionHandler;
 import com.sky.result.ErrorResponse;
 import org.junit.jupiter.api.AfterEach;
@@ -96,6 +112,89 @@ class TraceAndErrorTest {
                 .andExpect(header().string(TraceIdFilter.HEADER, "client-trace-401"))
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_ERROR"))
                 .andExpect(jsonPath("$.traceId").value("client-trace-401"));
+    }
+
+    @Test
+    void employeeCredentialFailuresHaveIdenticalExternalResponses() throws Exception {
+        EmployeeMapper mapper = mock(EmployeeMapper.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        LoginAttemptService attempts = mock(LoginAttemptService.class);
+        EmployeeServiceImpl service = new EmployeeServiceImpl();
+        ReflectionTestUtils.setField(service, "employeeMapper", mapper);
+        ReflectionTestUtils.setField(service, "passwordEncoder", encoder);
+        ReflectionTestUtils.setField(service, "loginAttemptService", attempts);
+        when(mapper.getByUsername("existing")).thenReturn(Employee.builder().password("hash").status(1).build());
+        EmployeeLoginDTO missing = new EmployeeLoginDTO(); missing.setUsername("missing"); missing.setPassword("wrong");
+        EmployeeLoginDTO wrong = new EmployeeLoginDTO(); wrong.setUsername("existing"); wrong.setPassword("wrong");
+        assertThrows(AccountNotFoundException.class, () -> service.login(missing));
+        assertThrows(PasswordErrorException.class, () -> service.login(wrong));
+        clearInvocations(attempts);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new CredentialProbeController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).addFilters(new TraceIdFilter()).build();
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start(); logger.addAppender(appender);
+        try {
+            for (String username : new String[]{"missing", "existing"}) {
+                mvc.perform(get("/credential-probe").param("username", username).header(TraceIdFilter.HEADER, "credential-trace"))
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("code").value("AUTHENTICATION_ERROR"))
+                        .andExpect(jsonPath("message").value("登录失败"))
+                        .andExpect(jsonPath("traceId").value("credential-trace"));
+                verify(attempts).checkLocked(username);
+                verify(attempts).recordFailure(username);
+            }
+            assertThat(appender.list).extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("AccountNotFoundException"))
+                    .anyMatch(message -> message.contains("PasswordErrorException"));
+            assertThat(appender.list).allSatisfy(event -> assertThat(event.getMDCPropertyMap().get("traceId")).isEqualTo("credential-trace"));
+        } finally { logger.detachAppender(appender); }
+        verify(attempts, never()).clearFailure(anyString());
+    }
+
+    @RestController
+    static class CredentialProbeController {
+        private final EmployeeServiceImpl employees;
+        CredentialProbeController(EmployeeServiceImpl employees) { this.employees = employees; }
+        @GetMapping("/credential-probe")
+        void login(@RequestParam String username) {
+            EmployeeLoginDTO dto = new EmployeeLoginDTO(); dto.setUsername(username); dto.setPassword("wrong");
+            employees.login(dto);
+        }
+    }
+
+    @Test
+    void mvcClientFailuresReturnValidation400WithTrace() throws Exception {
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new BindingProbeController())
+                .setControllerAdvice(new GlobalExceptionHandler()).addFilters(new TraceIdFilter()).build();
+        for (org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request :
+                new org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder[]{
+                        get("/binding-probe"), get("/binding-probe").param("count", "internal-invalid-number"),
+                        get("/model-probe").param("count", "internal-invalid-number"),
+                        post("/body-probe").contentType("application/json").content("{internal-malformed")}) {
+            String response = mvc.perform(request.header(TraceIdFilter.HEADER, "binding-trace"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("traceId").value("binding-trace"))
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(response).doesNotContain("internal-", "Exception", "java.lang");
+        }
+        mvc.perform(get("/system-probe").header(TraceIdFilter.HEADER, "system-trace"))
+                .andExpect(status().isInternalServerError()).andExpect(jsonPath("code").value("SYSTEM_ERROR"))
+                .andExpect(jsonPath("traceId").value("system-trace"));
+    }
+
+    @RestController
+    static class BindingProbeController {
+        @GetMapping("/binding-probe") void required(@RequestParam Integer count) { }
+        @GetMapping("/model-probe") void model(@ModelAttribute BindingInput input) { }
+        @PostMapping("/body-probe") void body(@RequestBody BindingInput input) { }
+        @GetMapping("/system-probe") void system() { throw new IllegalStateException("internal-server-details"); }
+    }
+    public static class BindingInput {
+        private Integer count;
+        public Integer getCount() { return count; }
+        public void setCount(Integer count) { this.count = count; }
     }
 
     @RestController

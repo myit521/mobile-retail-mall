@@ -1,5 +1,10 @@
 package com.sky.auth.internal.application;
 
+import com.sky.constant.MessageConstant;
+import com.sky.dto.EmployeeLoginDTO;
+import com.sky.exception.BaseException;
+import com.sky.exception.AccountLockedException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import com.sky.auth.internal.persistence.EmployeeMapper;
 import com.sky.dto.EmployeeDTO;
 import com.sky.entity.Employee;
@@ -16,6 +21,56 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class SecurityReviewRegressionTest {
+    @Test
+    void missingEmployeeDetailIsBusinessFailure() {
+        EmployeeMapper mapper = mock(EmployeeMapper.class);
+        EmployeeServiceImpl service = new EmployeeServiceImpl();
+        ReflectionTestUtils.setField(service, "employeeMapper", mapper);
+        BaseException failure = assertThrows(BaseException.class, () -> service.getById(99L));
+        assertEquals(BaseException.class, failure.getClass());
+        assertEquals(MessageConstant.EMPLOYEE_NOT_FOUND, failure.getMessage());
+        when(mapper.getEmployeeById(7L)).thenReturn(Employee.builder().id(7L).password("secret").build());
+        assertEquals("****", service.getById(7L).getPassword());
+    }
+
+    @Test
+    void employeeStatusAcceptsOnlyZeroOrOne() {
+        EmployeeMapper mapper = mock(EmployeeMapper.class);
+        EmployeeServiceImpl service = new EmployeeServiceImpl();
+        ReflectionTestUtils.setField(service, "employeeMapper", mapper);
+        for (Integer status : new Integer[]{null, -1, 2}) {
+            assertThrows(IllegalArgumentException.class, () -> service.startOrStop(status, 7L));
+        }
+        verifyNoInteractions(mapper);
+        when(mapper.updateEmployee(any())).thenReturn(1);
+        assertTrue(service.startOrStop(0, 7L));
+        assertTrue(service.startOrStop(1, 7L));
+        verify(mapper).updateEmployee(argThat(e -> e.getId().equals(7L) && e.getStatus().equals(0)));
+        verify(mapper).updateEmployee(argThat(e -> e.getId().equals(7L) && e.getStatus().equals(1)));
+    }
+
+    @Test
+    void loginRejectsEveryStatusOtherThanEnabledWithoutClearingFailures() {
+        EmployeeMapper mapper = mock(EmployeeMapper.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        LoginAttemptService attempts = mock(LoginAttemptService.class);
+        EmployeeServiceImpl service = new EmployeeServiceImpl();
+        ReflectionTestUtils.setField(service, "employeeMapper", mapper);
+        ReflectionTestUtils.setField(service, "passwordEncoder", encoder);
+        ReflectionTestUtils.setField(service, "loginAttemptService", attempts);
+        EmployeeLoginDTO request = new EmployeeLoginDTO();
+        request.setUsername("employee"); request.setPassword("password");
+        when(encoder.matches("password", "hash")).thenReturn(true);
+        for (Integer status : new Integer[]{null, 2, 0}) {
+            when(mapper.getByUsername("employee")).thenReturn(Employee.builder().status(status).password("hash").build());
+            assertThrows(AccountLockedException.class, () -> service.login(request));
+        }
+        verify(attempts, never()).clearFailure(anyString());
+        when(mapper.getByUsername("employee")).thenReturn(Employee.builder().status(1).password("hash").role("admin").build());
+        assertEquals("ADMIN", service.login(request).getRole());
+        verify(attempts).clearFailure("employee");
+    }
+
     @Test
     void updatingEmployeeWithoutRolePreservesRole() {
         EmployeeMapper mapper = mock(EmployeeMapper.class);

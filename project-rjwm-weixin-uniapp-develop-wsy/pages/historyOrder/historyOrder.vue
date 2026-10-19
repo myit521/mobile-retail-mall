@@ -39,6 +39,8 @@
                         <image :src="num.image || '/static/imgDefault.png'" @error="handleImageError(num)"></image>
                       </view>
                       <view class="food">{{ num.name }}</view>
+                      <view class="food" v-if="num.specInfo">{{ num.specInfo }}</view>
+                      <view class="food">￥{{ Number(num.amount || 0).toFixed(2) }}</view>
                     </view>
                   </scroll-view>
                 </view>

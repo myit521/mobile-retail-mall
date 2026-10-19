@@ -89,3 +89,8 @@ export const confirmCheckRecord = (id: number) => {
     method: 'put'
   })
 }
+
+// 同一商品的规格之间分配库存，包含保留默认库存
+export const transferStock = (data: { productId: number; fromSkuId: number; toSkuId: number; quantity: number; remark: string }) => {
+  return request({ url: '/stock/transfer', method: 'post', data })
+}

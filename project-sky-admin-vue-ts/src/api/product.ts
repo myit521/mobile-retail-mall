@@ -41,7 +41,7 @@ export const addProduct = (data: any) => {
 }
 
 // 根据ID查询商品详情
-export const queryProductById = (id: string | (string | null)[]) => {
+export const queryProductById = (id: number | string | (string | null)[]) => {
   return request({
     url: `/product/${id}`,
     method: 'get'

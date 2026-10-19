@@ -12,6 +12,7 @@ import com.sky.dto.EmployeePageQueryDTO;
 import com.sky.dto.PasswordEditDTO;
 import com.sky.entity.Employee;
 import com.sky.exception.AccountLockedException;
+import com.sky.exception.BaseException;
 import com.sky.exception.AccountNotFoundException;
 import com.sky.exception.PasswordEditFailedException;
 import com.sky.exception.PasswordErrorException;
@@ -69,7 +70,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             throw new PasswordErrorException(MessageConstant.PASSWORD_ERROR);
         }
 
-        if (employee.getStatus() == StatusConstant.DISABLE) {
+        if (!Integer.valueOf(StatusConstant.ENABLE).equals(employee.getStatus())) {
             //账号被锁定
             throw new AccountLockedException(MessageConstant.ACCOUNT_LOCKED);
         }
@@ -131,6 +132,10 @@ public class EmployeeServiceImpl implements EmployeeService {
      */
     @Override
     public boolean startOrStop(Integer status, Long id) {
+        if (!Integer.valueOf(StatusConstant.ENABLE).equals(status)
+                && !Integer.valueOf(StatusConstant.DISABLE).equals(status)) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
         Employee employee = Employee.builder()
                 .status(status)
                 .id(id)
@@ -181,6 +186,9 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Override
     public Employee getById(Long id) {
         Employee employeeById = employeeMapper.getEmployeeById(id);
+        if (employeeById == null) {
+            throw new BaseException(MessageConstant.EMPLOYEE_NOT_FOUND);
+        }
         employeeById.setPassword("****");
         return employeeById;
     }

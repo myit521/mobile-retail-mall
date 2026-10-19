@@ -1,5 +1,7 @@
 package com.sky.upload;
 
+import org.springframework.web.multipart.MultipartFile;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.aliyun.oss.ClientException;
 import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
@@ -22,6 +24,40 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class UploadFailureTest {
+    @Test
+    void invalidFileMetadataNeverCallsOss() throws Exception {
+        AliOssUtil oss = mock(AliOssUtil.class);
+        UploadController controller = new UploadController();
+        ReflectionTestUtils.setField(controller, "aliOssUtil", oss);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        mvc.perform(multipart("/admin/common/upload"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("code").value("VALIDATION_ERROR"));
+        mvc.perform(multipart("/admin/common/upload").file(new MockMultipartFile("file", "image.png", "image/png", new byte[0])))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("code").value("VALIDATION_ERROR"));
+        for (String name : new String[]{null, "", "   ", "image", "image.", "image.gif"}) {
+            MultipartFile file = mock(MultipartFile.class);
+            when(file.getOriginalFilename()).thenReturn(name);
+            assertThrows(IllegalArgumentException.class, () -> controller.upload(file));
+        }
+        verifyNoInteractions(oss);
+    }
+
+    @Test
+    void allowedExtensionsPreserveGeneratedKeysAndUrl() throws Exception {
+        AliOssUtil oss = mock(AliOssUtil.class);
+        when(oss.upload(any(), anyString())).thenReturn("https://images.example.test/result");
+        UploadController controller = new UploadController();
+        ReflectionTestUtils.setField(controller, "aliOssUtil", oss);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        for (String suffix : new String[]{"JPG", "jpeg", "png"}) {
+            mvc.perform(multipart("/admin/common/upload").file(new MockMultipartFile("file", "image." + suffix, "image/jpeg", new byte[]{1})))
+                    .andExpect(status().isOk()).andExpect(jsonPath("data").value("https://images.example.test/result"));
+            verify(oss).upload(any(), matches("[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}\\." + suffix.toLowerCase()));
+        }
+    }
+
     @Test
     void rejectedObjectUploadReturnsFailureInsteadOfAnImageUrl() throws Exception {
         assertUploadFails(new OSSException("AccessDenied"));

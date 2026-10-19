@@ -45,12 +45,12 @@ public class WebSocketSessionRegistry implements com.sky.notification.api.AdminS
         if (connection == null) return false;
         synchronized (connection.sendLock) {
             if (sessions.get(clientId) != connection) return false;
-            if (!authorized(connection) || !connection.session.isOpen()) {
-                sessions.remove(clientId, connection);
-                closeTransport(connection.session, "authentication expired");
-                return false;
-            }
             try {
+                if (!authorized(connection) || !connection.session.isOpen()) {
+                    sessions.remove(clientId, connection);
+                    closeTransport(connection.session, "authentication expired");
+                    return false;
+                }
                 connection.session.getBasicRemote().sendText(message);
                 return true;
             } catch (Exception exception) {

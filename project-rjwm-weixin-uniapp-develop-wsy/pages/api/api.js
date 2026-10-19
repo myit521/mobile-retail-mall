@@ -102,6 +102,19 @@ export const delShoppingCart = (params) => {
 	})
 }
 
+// 所选购物车结算预览
+export const previewOrder = params => request({
+	url: '/user/order/preview',
+	method: 'POST',
+	params
+})
+
+// 按购物车行移除，包括失效商品
+export const removeShoppingCartItem = id => request({
+	url: `/user/shoppingCart/items/${id}`,
+	method: 'DELETE'
+})
+
 // 用户下单
 export const submitOrderSubmit = (params) => {
 	return request({

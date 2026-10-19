@@ -186,6 +186,7 @@ export default class extends Vue {
 
   private async init(isSearch?: any) {
     this.isSearch = isSearch
+    if (isSearch === true) this.page = 1
     await getCategoryPage({
       page: this.page,
       pageSize: this.pageSize,

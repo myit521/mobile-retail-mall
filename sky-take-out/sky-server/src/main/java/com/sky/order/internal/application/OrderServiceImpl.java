@@ -23,12 +23,15 @@ import com.sky.payment.api.VerifiedPaymentHandler;
 import com.sky.payment.api.PaymentCallbackCommand;
 import com.sky.observability.BusinessMetrics;
 import com.sky.product.api.ShoppingCartService;
+import com.sky.product.api.SkuCatalog;
 import com.sky.product.api.ProductCatalog;
 import com.sky.result.PageResult;
 import com.sky.result.Result;
 import com.sky.utils.WeChatPayUtil;
 import com.sky.utils.WeChatPayHttpException;
 import com.sky.vo.OrderPaymentVO;
+import com.sky.vo.OrderPreviewVO;
+import com.sky.vo.ShoppingCartVO;
 import com.sky.vo.OrderStatisticsVO;
 import com.sky.vo.OrderSubmitVO;
 import com.sky.vo.OrderVO;
@@ -61,6 +64,8 @@ public class OrderServiceImpl implements OrderApplicationService {
     @Autowired
     private ProductCatalog productMapper;
     @Autowired
+    private SkuCatalog skuCatalog;
+    @Autowired
     private UserService userService;
     @Autowired
     private WeChatPayUtil weChatPayUtil;
@@ -80,6 +85,84 @@ public class OrderServiceImpl implements OrderApplicationService {
     @Autowired(required = false)
     private BusinessMetrics metrics;
 
+    @Override
+    public OrderPreviewVO preview(OrderPreviewDTO request) {
+        if (request == null) throw new OrderBusinessException(MessageConstant.INVALID_PARAM);
+        validateCartIds(request.getCartIds());
+        return priceCart(shoppingCartService.listSelected(request.getCartIds()), false);
+    }
+
+    private void validateCartIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty() || ids.stream().anyMatch(id -> id == null || id <= 0)
+                || new HashSet<>(ids).size() != ids.size()) throw new OrderBusinessException(MessageConstant.INVALID_PARAM);
+    }
+
+    private OrderPreviewVO priceCart(List<ShoppingCart> rows, boolean lock) {
+        if (rows == null || rows.isEmpty()) throw new OrderBusinessException(MessageConstant.SHOPPING_CART_IS_NULL);
+        List<Long> productIds = rows.stream().map(ShoppingCart::getProductId).filter(Objects::nonNull)
+                .distinct().collect(Collectors.toList());
+        List<Product> productRows = lock
+                ? productIds.stream().sorted().map(productMapper::selectProductForUpdate).filter(Objects::nonNull).collect(Collectors.toList())
+                : productIds.isEmpty() ? Collections.emptyList() : productMapper.selectByIds(productIds);
+        Map<Long, Product> products = productRows.stream().collect(Collectors.toMap(Product::getId, product -> product));
+        List<ProductSku> available = skuCatalog.findByProductIds(productIds);
+        Map<Long, ProductSku> chosen = new HashMap<>();
+        for (ShoppingCart row : rows) {
+            List<ProductSku> siblings = available.stream().filter(sku -> sku.getProductId().equals(row.getProductId())).collect(Collectors.toList());
+            boolean variants = siblings.stream().anyMatch(sku -> !Integer.valueOf(1).equals(sku.getIsDefault()));
+            ProductSku sku = siblings.stream().filter(candidate -> row.getSkuId() == null
+                    ? Integer.valueOf(1).equals(candidate.getIsDefault()) : row.getSkuId().equals(candidate.getId()))
+                    .findFirst().orElseThrow(() -> new OrderBusinessException("规格不存在"));
+            if (variants && (row.getSkuId() == null || Integer.valueOf(1).equals(sku.getIsDefault())))
+                throw new OrderBusinessException("请选择规格");
+            chosen.put(sku.getId(), sku);
+        }
+        if (lock) chosen = skuCatalog.lockForPurchase(new ArrayList<>(chosen.keySet()));
+        Map<Long, Long> quantities = new HashMap<>();
+        BigDecimal amount = BigDecimal.ZERO;
+        long count = 0;
+        List<ShoppingCartVO> items = new ArrayList<>();
+        for (ShoppingCart row : rows) {
+            Product product = products.get(row.getProductId());
+            ProductSku sku = chosen.values().stream().filter(candidate -> candidate.getProductId().equals(row.getProductId())
+                    && (row.getSkuId() == null ? Integer.valueOf(1).equals(candidate.getIsDefault()) : row.getSkuId().equals(candidate.getId())))
+                    .findFirst().orElseThrow(() -> new OrderBusinessException("规格不存在"));
+            if (product == null || (!lock && !Integer.valueOf(1).equals(product.getStatus()))
+                    || !Integer.valueOf(1).equals(sku.getEnabled()) || sku.getPrice() == null || sku.getPrice().signum() <= 0
+                    || row.getNumber() == null || row.getNumber() <= 0) {
+                throw new OrderBusinessException("购物车商品已失效");
+            }
+            quantities.merge(sku.getId(), row.getNumber().longValue(), Long::sum);
+            count += row.getNumber().longValue();
+            amount = amount.add(sku.getPrice().multiply(BigDecimal.valueOf(row.getNumber())));
+            ShoppingCartVO item = new ShoppingCartVO();
+            BeanUtils.copyProperties(row, item);
+            item.setAmount(sku.getPrice());
+            item.setSkuId(sku.getId());
+            item.setSpecInfo(sku.getLabel());
+            item.setName(product.getName());
+            item.setImage(product.getImage());
+            item.setCurrentStock(sku.getStock());
+            item.setPurchasable(true);
+            items.add(item);
+        }
+        for (Map.Entry<Long, Long> quantity : quantities.entrySet()) {
+            Integer stock = chosen.get(quantity.getKey()).getStock();
+            if (stock == null || quantity.getValue() > stock.longValue()) throw new OrderBusinessException("库存不足");
+        }
+        if (count > Integer.MAX_VALUE) throw new OrderBusinessException("订单商品总数量超出范围");
+        try {
+            WeChatPayUtil.toMinorUnits(amount);
+        } catch (OrderBusinessException invalidAmount) {
+            throw new OrderBusinessException("订单金额超出范围");
+        }
+        OrderPreviewVO preview = new OrderPreviewVO();
+        preview.setItems(items);
+        preview.setTotalCount(count);
+        preview.setAmount(amount);
+        return preview;
+    }
+
     /**
      * 用户下单
      *
@@ -93,20 +176,12 @@ public class OrderServiceImpl implements OrderApplicationService {
         // 1. 检查用户购物车是否为空
         Long userId = BaseContext.getCurrentId();
         orderMapper.lockUserForSubmit(userId);
-        List<ShoppingCart> cartList = validateShoppingCart(userId);
-        Map<Long, Product> products = productMapper.selectByIds(cartList.stream()
-                .map(ShoppingCart::getProductId).distinct().collect(Collectors.toList())).stream()
-                .collect(Collectors.toMap(Product::getId, product -> product));
-        BigDecimal amount = BigDecimal.ZERO;
-        for (ShoppingCart item : cartList) {
-            Product product = products.get(item.getProductId());
-            if (product == null || !Integer.valueOf(1).equals(product.getStatus())
-                    || product.getPrice() == null || product.getPrice().signum() <= 0
-                    || item.getNumber() == null || item.getNumber() <= 0) {
-                throw new OrderBusinessException("购物车商品已失效");
-            }
-            amount = amount.add(product.getPrice().multiply(BigDecimal.valueOf(item.getNumber())));
-        }
+        if (ordersSubmitDTO == null) throw new OrderBusinessException(MessageConstant.INVALID_PARAM);
+        List<Long> cartIds = ordersSubmitDTO.getCartIds();
+        if (cartIds != null) validateCartIds(cartIds);
+        List<ShoppingCart> cartList = cartIds == null ? validateShoppingCart(userId) : shoppingCartService.listSelected(cartIds);
+        OrderPreviewVO preview = priceCart(cartList, true);
+        BigDecimal amount = preview.getAmount();
         if (ordersSubmitDTO.getAmount() == null || amount.compareTo(ordersSubmitDTO.getAmount()) != 0) {
             throw new OrderBusinessException("订单金额已变化，请刷新购物车");
         }
@@ -116,14 +191,15 @@ public class OrderServiceImpl implements OrderApplicationService {
         orderMapper.insert(orders);
         
         // 3. 创建订单明细
-        List<OrderDetail> orderDetails = createOrderDetails(cartList, products, orders.getId());
+        List<OrderDetail> orderDetails = createOrderDetails(preview.getItems(), orders.getId());
         orderDetailMapper.insertBatch(orderDetails);
         
         // 4. 扣减库存（乐观锁防超卖）
         inventoryService.deductStock(orders.getId(), orderDetails);
         
         // 5. 清空购物车
-        shoppingCartService.clean();
+        if (cartIds == null) shoppingCartService.clean();
+        else shoppingCartService.cleanSelected(cartIds);
 
         // 6. 发送订单超时延迟消息
         orderEventPublisher.publishOrderTimeout(orders.getNumber());
@@ -167,11 +243,10 @@ public class OrderServiceImpl implements OrderApplicationService {
     /**
      * 创建订单明细
      */
-    private List<OrderDetail> createOrderDetails(List<ShoppingCart> cartList, Map<Long, Product> products, Long orderId) {
+    private List<OrderDetail> createOrderDetails(List<ShoppingCartVO> cartList, Long orderId) {
         return cartList.stream().map(item -> {
             OrderDetail orderDetail = new OrderDetail();
             BeanUtils.copyProperties(item, orderDetail);
-            orderDetail.setAmount(products.get(item.getProductId()).getPrice());
             orderDetail.setOrderId(orderId);
             return orderDetail;
         }).collect(Collectors.toList());

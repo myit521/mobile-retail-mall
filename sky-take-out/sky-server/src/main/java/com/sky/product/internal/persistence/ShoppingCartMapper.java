@@ -3,6 +3,7 @@ package com.sky.product.internal.persistence;
 import com.sky.entity.ShoppingCart;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
@@ -16,6 +17,10 @@ public interface ShoppingCartMapper {
      * 查询购物车数据
      * @param shoppingCart
      */
+    List<ShoppingCart> selectByUserAndIds(@Param("userId") Long userId,
+                                         @Param("ids") List<Long> ids);
+    int deleteByUserAndIds(@Param("userId") Long userId,
+                          @Param("ids") List<Long> ids);
     List<ShoppingCart> selectlist(ShoppingCart shoppingCart);
 
     List<ShoppingCart> selectItemForUpdate(ShoppingCart shoppingCart);

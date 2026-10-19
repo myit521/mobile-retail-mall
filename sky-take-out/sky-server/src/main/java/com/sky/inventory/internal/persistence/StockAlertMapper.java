@@ -31,10 +31,10 @@ public interface StockAlertMapper {
     void update(StockAlert stockAlert);
 
     /**
-     * 查询某商品是否有未处理的预警
-     * @param productId
+     * 查询某规格是否有未处理的预警
+     * @param skuId
      * @return
      */
-    @Select("select count(id) from stock_alert where product_id = #{productId} and alert_status = 0")
-    Integer countPendingByProductId(Long productId);
+    @Select("select count(id) from stock_alert where sku_id = #{skuId} and alert_status = 0")
+    Integer countPendingBySkuId(Long skuId);
 }

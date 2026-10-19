@@ -1,5 +1,9 @@
 package com.sky.service.impl;
 
+import com.sky.dto.MemoDTO;
+import com.sky.service.AiParseService;
+import org.mockito.ArgumentCaptor;
+import static org.junit.jupiter.api.Assertions.*;
 import com.sky.context.BaseContext;
 import com.sky.entity.Memo;
 import com.sky.exception.BaseException;
@@ -18,6 +22,69 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class MemoSecurityRegressionTest {
+    @Test
+    void createRequiresContentWhenAiIsDisabled() {
+        BaseContext.setCurrentId(7L); BaseContext.setCurrentOwnerType("USER");
+        MemoMapper mapper = mock(MemoMapper.class);
+        AiParseService ai = mock(AiParseService.class);
+        MemoServiceImpl service = new MemoServiceImpl();
+        ReflectionTestUtils.setField(service, "memoMapper", mapper);
+        ReflectionTestUtils.setField(service, "aiParseService", ai);
+        assertThrows(IllegalArgumentException.class, () -> service.create(null));
+        for (String content : new String[]{null, "", "   "}) {
+            MemoDTO dto = new MemoDTO(); dto.setEnableAiParse(false); dto.setContent(content);
+            assertThrows(IllegalArgumentException.class, () -> service.create(dto));
+        }
+        verifyNoInteractions(mapper, ai);
+        MemoDTO valid = new MemoDTO(); valid.setEnableAiParse(false); valid.setContent("remember to collect phone");
+        assertEquals("remember to collect ...", service.create(valid).getTitle());
+        verify(mapper).insert(argThat(m -> m.getContent().equals(valid.getContent()) && m.getOwnerType().equals("USER") && m.getUserId().equals(7L)));
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void partialUpdateOmitsContentAndPreservesOwnerPredicates() {
+        BaseContext.setCurrentId(7L); BaseContext.setCurrentOwnerType("USER");
+        MemoMapper mapper = mock(MemoMapper.class);
+        AiParseService ai = mock(AiParseService.class);
+        when(mapper.getByIdAndUserId(3L, 7L, "USER")).thenReturn(Memo.builder().content("keep me").build());
+        MemoServiceImpl service = new MemoServiceImpl();
+        ReflectionTestUtils.setField(service, "memoMapper", mapper);
+        ReflectionTestUtils.setField(service, "aiParseService", ai);
+        MemoDTO dto = new MemoDTO(); dto.setId(3L); dto.setTags("updated");
+        service.update(dto);
+        verify(mapper).update(argThat(m -> m.getContent() == null && m.getTags().equals("updated")
+                && m.getUserId().equals(7L) && m.getOwnerType().equals("USER") && m.getId().equals(3L)));
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void memoStatusRejectsOutOfDomainWithoutMutation() {
+        BaseContext.setCurrentId(7L); BaseContext.setCurrentOwnerType("USER");
+        MemoMapper mapper = mock(MemoMapper.class);
+        when(mapper.getByIdAndUserId(3L, 7L, "USER")).thenReturn(Memo.builder().id(3L).userId(7L).ownerType("USER").build());
+        MemoServiceImpl service = new MemoServiceImpl();
+        ReflectionTestUtils.setField(service, "memoMapper", mapper);
+        for (Integer status : new Integer[]{null, -1, 4, 999}) {
+            assertThrows(IllegalArgumentException.class, () -> service.updateStatus(3L, status));
+        }
+        verify(mapper, never()).update(any());
+        for (int status = 0; status <= 3; status++) service.updateStatus(3L, status);
+        ArgumentCaptor<Memo> updates = ArgumentCaptor.forClass(Memo.class);
+        verify(mapper, times(4)).update(updates.capture());
+        for (int status = 0; status <= 3; status++) {
+            Memo saved = updates.getAllValues().get(status);
+            assertEquals(status, saved.getStatus()); assertEquals(3L, saved.getId());
+            assertEquals(7L, saved.getUserId()); assertEquals("USER", saved.getOwnerType());
+        }
+        clearInvocations(mapper);
+        for (Integer status : new Integer[]{null, -1, 4, 999, 0, 1, 2, 3}) {
+            assertThrows(RuntimeException.class, () -> service.updateStatus(9L, status));
+        }
+        verify(mapper, never()).update(any());
+        verify(mapper, atLeast(4)).getByIdAndUserId(9L, 7L, "USER");
+    }
+
     @AfterEach
     void clear() { BaseContext.clear(); }
 

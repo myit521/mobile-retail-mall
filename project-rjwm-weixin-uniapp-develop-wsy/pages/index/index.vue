@@ -29,7 +29,7 @@
         </view>
         <scroll-view class="vegetable_order_list" scroll-y="true" scroll-top="0rpx"
           v-if="dishListItems && dishListItems.length > 0">
-          <view class="type_item" :class="{ sold_out: Number(item.stock) <= 0 }" v-for="(item, index) in dishListItems" :key="index">
+          <view class="type_item" :class="{ sold_out: productStock(item) <= 0 }" v-for="(item, index) in dishListItems" :key="index">
             <!-- 点击查看详情 -->
             <view class="dish_img" @click="openDetailHandle(item)">
               <image mode="aspectFill" :src="item.image" class="dish_img_url" @error="handleListImageError(item)"></image>
@@ -42,22 +42,22 @@
                 item.description || item.brand || item.name
               }}</view>
               <view class="dish_label" @click="openDetailHandle(item)">
-                {{ Number(item.stock) <= 0 ? '状态：暂时无货' : '库存：' + (item.stock !== undefined && item.stock !== null ? item.stock : '--') }}
+                {{ productStock(item) <= 0 ? '状态：暂时无货' : '库存：' + productStock(item) }}
               </view>
               <view class="dish_price">
                 <text class="ico">￥</text>
-                {{ Number(item.price || 0).toFixed(2) }}
+                {{ productPrice(item) }}
               </view>
-              <view class="dish_active" v-if="!item.flavors || item.flavors.length === 0">
+              <view class="dish_active" v-if="!item.requiresSkuChoice">
                 <view v-if="item.dishNumber >= 1" class="dish_action_icon minus" @click="redDishAction(item, '普通')">-</view>
                 <text v-if="item.dishNumber > 0" class="dish_number">{{
                   item.dishNumber
                 }}</text>
-                <view v-if="Number(item.stock) > 0" class="dish_action_icon plus" @click="addDishAction(item, '普通')">+</view>
+                <view v-if="productStock(item) > 0" class="dish_action_icon plus" @click="addDishAction(item, '普通')">+</view>
                 <view v-else class="sold_out_btn">无货</view>
               </view>
               <view class="dish_active_btn" v-else>
-                <view v-if="Number(item.stock) > 0" class="check_but" @click="moreNormDataesHandle(item)">选择规格</view>
+                <view v-if="productStock(item) > 0" class="check_but" @click="moreNormDataesHandle(item)">选择规格</view>
                 <view v-else class="check_but disabled_check_but">无货</view>
               </view>
             </view>
@@ -76,7 +76,7 @@
       <view class="mask-box"></view>
       <!-- 底部操作区 -->
       <!-- 清单为空时的状态 -->
-      <view class="footer_order_buttom" v-if="orderListData().length === 0 || shopStatus !== 1">
+      <view class="footer_order_buttom" v-if="orderListData().length === 0">
         <view class="order_number order_number_placeholder">
           <view class="order_number_icon_text">单</view>
         </view>
@@ -84,7 +84,7 @@
           <text class="ico">￥</text>
           0
         </view>
-        <view class="order_but disabled-btn">暂未开放支付功能</view>
+        <view class="order_but disabled-btn">去结算</view>
       </view>
       <!-- end -->
       <!-- 清单已有商品时的状态 -->
@@ -99,27 +99,27 @@
             {{ Number(orderDishPrice || 0).toFixed(2) }}
           </view>
         </view>
-        <view class="order_but disabled-btn">订单功能暂未开放</view>
+        <view class="order_but" :class="{ 'disabled-btn': orderDishNumber === 0 || shopStatus !== 1 }" @click="goCheckout">去结算</view>
       </view>
       <!-- end -->
       <!-- 选择多规格弹层 - start -->
       <view class="pop_mask" v-show="openMoreNormPop">
-        <popMask :moreNormDishdata="moreNormDishdata" :moreNormdata="moreNormdata" :flavorDataes="flavorDataes"
-          @checkMoreNormPop="checkMoreNormPop" @addShop="addShop" @closeMoreNorm="closeMoreNorm"></popMask>
+        <popMask v-if="moreNormDishdata" :moreNormDishdata="moreNormDishdata" :selectedSkuId="selectedSkuId" :selectedSku="selectedSku"
+          @selectSku="selectSku" @addShop="addShop" @closeMoreNorm="closeMoreNorm"></popMask>
       </view>
       <!-- 选择多规格 - end -->
       <!-- 商品详情弹层 - start -->
       <!-- openDetailHandle 这个函数触发的商品详情 -->
       <view class="pop_mask" v-show="openDetailPop" style="z-index: 9999">
-        <product-detail :productDetails="productDetails" :openDetailPop="openDetailPop"
-          @redDishAction="redDishAction" @addDishAction="addDishAction" @moreNormDataesHandle="moreNormDataesHandle"
+        <product-detail :productDetails="productDetails" :openDetailPop="openDetailPop" :displayPrice="productPrice(productDetails)" :availableStock="productStock(productDetails)"
+          @redDishAction="redDishAction($event.obj, $event.item)" @addDishAction="addDishAction($event.obj, $event.item)" @moreNormDataesHandle="moreNormDataesHandle"
           @detailClose="dishClose"></product-detail>
       </view>
       <!-- 商品详情 - end -->
       <!-- 商品清单弹框 - start -->
       <view class="pop_mask" v-show="openOrderCartList" @click="openOrderCartList = !openOrderCartList">
-        <popCart :openOrderCartLis="openOrderCartList" :orderAndUserInfo="orderAndUserInfo"
-          @clearCardOrder="clearCardOrder" @addDishAction="addDishAction" @redDishAction="redDishAction"></popCart>
+        <popCart :openOrderCartList="openOrderCartList" :selectedCartIds="selectedCartIds" :orderAndUserInfo="orderAndUserInfo"
+          @toggleCartItem="toggleCartItem" @removeCartItem="removeCartItem" @clearCardOrder="clearCardOrder" @addDishAction="addDishAction($event.obj, $event.item)" @redDishAction="redDishAction($event.obj, $event.item)"></popCart>
       </view>
       <!-- 商品清单弹框 - end -->
       <view class="pop_mask" v-show="loaddingSt">

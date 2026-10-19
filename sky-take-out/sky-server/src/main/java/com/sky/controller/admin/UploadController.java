@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.File;
+import java.util.Locale;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -33,15 +33,25 @@ public class UploadController {
      */
     @PostMapping("/upload")
     public Result upload(MultipartFile file){
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null || originalFilename.trim().isEmpty()) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
+        int suffixIndex = originalFilename.lastIndexOf('.');
+        String suffix = suffixIndex < 0 ? "" : originalFilename.substring(suffixIndex).toLowerCase(Locale.ROOT);
+        if (!".jpg".equals(suffix) && !".jpeg".equals(suffix) && !".png".equals(suffix)) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
         //将文件上传到阿里云
         try {
             log.info("文件上传开始，上传的文件：{}",file.getOriginalFilename());
-            //获取原始文件名
-            String originalFilename = file.getOriginalFilename();
             //获取当前系统日期的字符串,格式为 yyyy/MM
             String dir = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy/MM"));
             //生成一个新的不重复的文件名
-            String newFileName = UUID.randomUUID() + originalFilename.substring(originalFilename.lastIndexOf("."));
+            String newFileName = UUID.randomUUID() + suffix;
             String objectName = dir + "/" + newFileName;
             //上传文件到阿里云
             String url = aliOssUtil.upload(file.getBytes(), objectName);

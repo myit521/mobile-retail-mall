@@ -2,7 +2,7 @@ package com.sky.product.internal.controller.user;
 
 import com.sky.constant.MessageConstant;
 import com.sky.dto.ShoppingCartDTO;
-import com.sky.entity.ShoppingCart;
+import com.sky.vo.ShoppingCartVO;
 import com.sky.result.Result;
 import com.sky.product.api.ShoppingCartService;
 import io.swagger.annotations.Api;
@@ -41,14 +41,20 @@ public class ShoppingCartController {
      * @return
      */
     @GetMapping("/list")
-    public Result<List<ShoppingCart>> list() {
+    public Result<List<ShoppingCartVO>> list() {
         log.info("查看购物车");
-        return Result.success(shoppingCartService.list());
+        return Result.success(shoppingCartService.listWithAvailability());
     }
     /**
      * 清空购物车
      * @return
      */
+    @DeleteMapping("/items/{id}")
+    public Result remove(@PathVariable Long id) {
+        shoppingCartService.removeById(id);
+        return Result.success();
+    }
+
     @DeleteMapping("/clean")
     public Result clean() {
         log.info("清空购物车");

@@ -12,6 +12,10 @@ import com.sky.result.PageResult;
 import java.util.List;
 
 public interface InventoryService {
+    boolean checkSkuStock(Long productId, Long skuId, Integer quantity);
+    void transferStock(com.sky.dto.StockTransferDTO dto);
+
+    void initializeSkuStockLogs(List<com.sky.entity.ProductSku> skus);
 
     /**
      * 下单时扣减库存

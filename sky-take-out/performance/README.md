@@ -56,6 +56,15 @@ random host ports.
 `seed.sql` uses validated `RUN_ID`/worker namespaces,
 `INSERT ... WHERE NOT EXISTS`, and exact count validation. Order remarks are unique
 (`PERF:<RUN_ID>:<thread>:<sequence>`) so a run can be audited independently.
+The run-owned product has one enabled default SKU at 1.00 with stock 1,000,000,
+matching its parent stock. Rerunning the seed preserves that SKU's ID and resets
+only the run-owned default SKU and product. The product validation count also
+requires this SKU/stock contract; `VALIDATION` remains four fields and `WORKER`
+remains five. The default is resolvable without sending a SKU ID.
+`PerformanceSeedIT` exercises the actual SQL twice, resolves the default SKU,
+adds it to the cart and submits through application services against MySQL.
+This verifies seed purchase/stock behavior; it is not JMeter throughput evidence.
+
 
 ## Parameters and artifacts
 

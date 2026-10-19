@@ -4,9 +4,9 @@
 <mapper namespace="com.sky.inventory.internal.persistence.StockCheckRecordMapper">
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        insert into stock_check_record (plan_id, product_id, system_stock, actual_stock,
+        insert into stock_check_record (plan_id, product_id, sku_id, system_stock, actual_stock,
                                         diff_quantity, status, create_time)
-        values (#{planId}, #{productId}, #{systemStock}, #{actualStock},
+        values (#{planId}, #{productId}, #{skuId}, #{systemStock}, #{actualStock},
                 #{diffQuantity}, #{status}, #{createTime})
     </insert>
 

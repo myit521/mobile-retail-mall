@@ -13,17 +13,17 @@
       <text v-if="productDetails.brand">品牌：{{ productDetails.brand }}</text>
       <text v-if="productDetails.model">型号：{{ productDetails.model }}</text>
     </view>
-    <view class="info_row" v-if="productDetails.stock !== undefined && productDetails.stock !== null">
-      <text>{{ Number(productDetails.stock) <= 0 ? '状态：暂时无货' : `库存：${productDetails.stock}` }}</text>
+    <view class="info_row" v-if="availableStock !== undefined">
+      <text>{{ Number(availableStock) <= 0 ? '状态：暂时无货' : `库存：${availableStock}` }}</text>
     </view>
     <view class="but_item">
       <view class="price">
         <text class="ico">￥</text>
-        {{ Number(productDetails.price || 0).toFixed(2) }}
+        {{ displayPrice }}
       </view>
       <view
         class="active"
-        v-if="Number(productDetails.stock) > 0 && (!productDetails.flavors || productDetails.flavors.length === 0) && productDetails.dishNumber > 0"
+        v-if="Number(availableStock) > 0 && !productDetails.requiresSkuChoice && productDetails.dishNumber > 0"
       >
         <view
           class="dish_action_icon minus"
@@ -36,7 +36,7 @@
         >+</view>
       </view>
 
-      <view class="active" v-if="Number(productDetails.stock) > 0 && productDetails.flavors && productDetails.flavors.length > 0"
+      <view class="active" v-if="Number(availableStock) > 0 && productDetails.requiresSkuChoice"
         ><view class="dish_card_add" @click="moreNormDataesHandle(productDetails)"
           >选择规格</view
         ></view
@@ -44,7 +44,7 @@
       <view
         class="active"
         v-if="
-          Number(productDetails.stock) > 0 && productDetails.dishNumber === 0 && (!productDetails.flavors || productDetails.flavors.length === 0)
+          Number(availableStock) > 0 && productDetails.dishNumber === 0 && !productDetails.requiresSkuChoice
         "
       >
         <view class="dish_card_add" @click="addDishAction(productDetails, '普通')"
@@ -52,7 +52,7 @@
         >
       </view>
     </view>
-    <view class="stock_tip" v-if="Number(productDetails.stock) <= 0">当前商品暂时无货</view>
+    <view class="stock_tip" v-if="Number(availableStock) <= 0">当前商品暂时无货</view>
     <view class="close" @click="detailClose">
       <view class="close_img">×</view>
     </view>
@@ -62,6 +62,8 @@
 export default {
   // 获取父级传的数据
   props: {
+    displayPrice: { type: String, default: '--' },
+    availableStock: { type: Number, default: 0 },
     productDetails: {
       type: Object,
       default: () => ({}),

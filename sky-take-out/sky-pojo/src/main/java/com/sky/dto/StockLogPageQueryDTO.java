@@ -11,6 +11,8 @@ import java.time.LocalDateTime;
  */
 @Data
 public class StockLogPageQueryDTO implements Serializable {
+    private Long skuId;
+
 
     private int page;
 

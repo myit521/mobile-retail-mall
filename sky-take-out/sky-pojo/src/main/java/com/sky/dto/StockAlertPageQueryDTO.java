@@ -9,6 +9,10 @@ import java.io.Serializable;
  */
 @Data
 public class StockAlertPageQueryDTO implements Serializable {
+    private Long productId;
+
+    private Long skuId;
+
 
     private int page;
 

@@ -3,6 +3,7 @@ package com.sky.service.impl;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
 import com.sky.context.BaseContext;
+import com.sky.constant.MessageConstant;
 import com.sky.dto.MemoDTO;
 import com.sky.dto.MemoPageQueryDTO;
 import com.sky.entity.Memo;
@@ -43,6 +44,9 @@ public class MemoServiceImpl implements MemoService {
     @Override
     @Transactional
     public MemoVO create(MemoDTO memoDTO) {
+        if (memoDTO == null || !StringUtils.hasText(memoDTO.getContent())) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
         log.info("创建备忘录，userId={}, contentLength={}, enableAiParse={}",
                 BaseContext.getCurrentId(),
                 memoDTO == null || memoDTO.getContent() == null ? null : memoDTO.getContent().length(),
@@ -161,6 +165,10 @@ public class MemoServiceImpl implements MemoService {
             throw new BaseException("备忘录不存在或无权限");
         }
         
+        if (status == null || status < Memo.STATUS_PENDING || status > Memo.STATUS_CANCELLED) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
+
         Memo memo = Memo.builder()
                 .id(id)
                 .userId(userId)

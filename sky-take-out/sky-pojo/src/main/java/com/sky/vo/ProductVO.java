@@ -18,6 +18,9 @@ import java.util.List;
 @AllArgsConstructor
 public class ProductVO implements Serializable {
 
+    private List<ProductSkuVO> skus;
+    private boolean requiresSkuChoice;
+
     private Long id;
     //商品名称
     private String name;

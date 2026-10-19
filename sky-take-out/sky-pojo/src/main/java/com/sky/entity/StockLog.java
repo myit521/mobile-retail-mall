@@ -30,6 +30,8 @@ public class StockLog implements Serializable {
 
     //商品ID
     private Long productId;
+    private Long skuId;
+    private String skuLabel;
 
     //变动类型：1入库 2出库(下单) 3归还(取消) 4手动调整 5盘点
     private Integer changeType;
