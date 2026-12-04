@@ -9,6 +9,12 @@ cat >/dev/null 2>&1
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
+# 兼容 Git Bash：Windows 的 %MAVEN_HOME% 在 bash 中不展开，用 cygpath 手动补进 PATH
+if [ -n "$MAVEN_HOME" ]; then
+  MAVEN_BIN="$(cygpath -u "$MAVEN_HOME/bin" 2>/dev/null || true)"
+  [ -n "$MAVEN_BIN" ] && [ -d "$MAVEN_BIN" ] && export PATH="$MAVEN_BIN:$PATH"
+fi
+
 # 1. 检查 Maven
 if ! command -v mvn >/dev/null 2>&1; then
   echo "✗ 未找到 mvn 命令，无法运行完整测试"
