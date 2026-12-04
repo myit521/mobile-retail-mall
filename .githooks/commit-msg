@@ -1,0 +1,38 @@
+#!/bin/sh
+# Commit message 校验：Conventional Commits
+# 启用：git config core.hooksPath .githooks
+
+MSG_FILE="$1"
+HEADER=$(sed -n '1p' "$MSG_FILE")
+
+# 放行 merge / revert 等由 git 自动生成的提交
+if printf '%s' "$HEADER" | grep -qE '^(Merge|Revert|Squashed|Amend)'; then
+  exit 0
+fi
+
+TYPES='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+
+# 1. 首行格式：type(scope): subject 或 type: subject
+if ! printf '%s' "$HEADER" | grep -qE "^($TYPES)(\([^)]+\))?: .+"; then
+  echo "✗ commit message 不符合规范"
+  echo "  格式: <type>(<scope>): <subject>"
+  echo "  type 取值: $TYPES"
+  echo "  示例: feat(agent): add product search tool"
+  echo "  示例: fix(order): prevent null userId leak"
+  exit 1
+fi
+
+# 2. subject 不以句号结尾
+if printf '%s' "$HEADER" | grep -qE '\.$'; then
+  echo "✗ subject 不能以句号结尾"
+  exit 1
+fi
+
+# 3. header 长度 <= 100
+LEN=$(printf '%s' "$HEADER" | wc -c | tr -d ' ')
+if [ "$LEN" -gt 100 ]; then
+  echo "✗ header 超过 100 字符（当前 $LEN）"
+  exit 1
+fi
+
+exit 0
