@@ -2,15 +2,15 @@
   <div class="dashboard-container">
     <div class="container">
       <div class="tableBar">
-        <label style="margin-right: 10px">商品名称�?/label>
+        <label style="margin-right: 10px">商品名称：</label>
         <el-input v-model="input"
-                  placeholder="请填写商品名�?
+                  placeholder="请填写商品名称"
                   style="width: 14%"
                   clearable
                   @clear="init"
                   @keyup.enter.native="initFun" />
 
-        <label style="margin-right: 10px; margin-left: 20px">商品分类�?/label>
+        <label style="margin-right: 10px; margin-left: 20px">商品分类：</label>
         <el-select v-model="categoryId"
                    style="width: 14%"
                    placeholder="请选择"
@@ -34,7 +34,7 @@
                      :value="item.value" />
         </el-select>
 
-        <label style="margin-right: 10px; margin-left: 20px">手机型号�?/label>
+        <label style="margin-right: 10px; margin-left: 20px">手机型号：</label>
         <el-select v-model="phoneModelId"
                    style="width: 16%"
                    placeholder="请选择"

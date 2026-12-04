@@ -12,6 +12,7 @@ import com.sky.dto.EmployeePageQueryDTO;
 import com.sky.dto.PasswordEditDTO;
 import com.sky.entity.Employee;
 import com.sky.exception.AccountLockedException;
+import com.sky.exception.BaseException;
 import com.sky.exception.AccountNotFoundException;
 import com.sky.exception.PasswordEditFailedException;
 import com.sky.exception.PasswordErrorException;
@@ -46,7 +47,7 @@ public class EmployeeServiceImpl implements EmployeeService {
      * @return
      */
     public Employee login(EmployeeLoginDTO employeeLoginDTO) {
-        String username = employeeLoginDTO.getUsername();
+        String username = employeeLoginDTO.getUsername().replaceFirst(" +\\z", "");
         String password = employeeLoginDTO.getPassword();
 
         // 0、检查账号是否已被锁定（先检查，避免后续无效查询）
@@ -69,7 +70,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             throw new PasswordErrorException(MessageConstant.PASSWORD_ERROR);
         }
 
-        if (employee.getStatus() == StatusConstant.DISABLE) {
+        if (!Integer.valueOf(StatusConstant.ENABLE).equals(employee.getStatus())) {
             //账号被锁定
             throw new AccountLockedException(MessageConstant.ACCOUNT_LOCKED);
         }
@@ -131,6 +132,10 @@ public class EmployeeServiceImpl implements EmployeeService {
      */
     @Override
     public boolean startOrStop(Integer status, Long id) {
+        if (!Integer.valueOf(StatusConstant.ENABLE).equals(status)
+                && !Integer.valueOf(StatusConstant.DISABLE).equals(status)) {
+            throw new IllegalArgumentException(MessageConstant.INVALID_PARAM);
+        }
         Employee employee = Employee.builder()
                 .status(status)
                 .id(id)
@@ -148,8 +153,9 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee employee = new Employee();
         BeanUtils.copyProperties(employeeDTO, employee);
         //角色标准化处理
-        String role = normalizeRole(employee.getRole());
-        employee.setRole(role);
+        if (employee.getRole() != null) {
+            employee.setRole(normalizeRole(employee.getRole()));
+        }
 
         return employeeMapper.updateEmployee(employee) == 1;
     }
@@ -159,7 +165,7 @@ public class EmployeeServiceImpl implements EmployeeService {
      * @param role 原始角色值
      * @return 标准化的角色（ADMIN 或 EMPLOYEE）
      */
-    private String normalizeRole(String role) {
+    static String normalizeRole(String role) {
         if (role == null || role.trim().isEmpty()) {
             return "EMPLOYEE";
         }
@@ -180,6 +186,9 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Override
     public Employee getById(Long id) {
         Employee employeeById = employeeMapper.getEmployeeById(id);
+        if (employeeById == null) {
+            throw new BaseException(MessageConstant.EMPLOYEE_NOT_FOUND);
+        }
         employeeById.setPassword("****");
         return employeeById;
     }

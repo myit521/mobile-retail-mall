@@ -3,27 +3,21 @@
   <view class="more_norm_pop">
     <view class="title">{{ moreNormDishdata.name }}</view>
     <scroll-view class="items_cont" scroll-y="true" scroll-top="0rpx">
-      <view class="item_row" v-for="(obj, index) in moreNormdata" :key="index">
-        <view class="flavor_name">{{ obj.name }}</view>
+      <view class="item_row">
         <view class="flavor_item">
-          <view
-            :class="{
-              item: true,
-              act: flavorDataes.findIndex((it) => it.specName === obj.name && it.specValue === item) !== -1,
-            }"
-            v-for="(item, ind) in obj.value"
-            :key="ind"
-            @click="checkMoreNormPop(obj.name, item)"
-          >
-            {{ item }}
+          <view v-for="sku in visibleSkus" :key="sku.id"
+                :class="{ item: true, act: selectedSkuId === sku.id, unavailable: sku.enabled !== 1 || Number(sku.stock) <= 0 }"
+                @click="selectSku(sku.id)">
+            {{ sku.label }} · ￥{{ Number(sku.price).toFixed(2) }} · 库存 {{ sku.stock }}{{ sku.enabled !== 1 || Number(sku.stock) <= 0 ? '（不可用）' : '' }}
           </view>
         </view>
       </view>
     </scroll-view>
+    <view v-if="selectedSku">{{ selectedSku.label }} · 库存：{{ selectedSku.stock }}</view>
     <view class="but_item">
       <view class="price">
         <text class="ico">￥</text>
-        {{ moreNormDishdata.price }}
+        {{ selectedSku ? Number(selectedSku.price).toFixed(2) : '--' }}
       </view>
       <view class="active"
         ><view class="dish_card_add" @click="addShop(moreNormDishdata, '普通')"
@@ -45,18 +39,17 @@ export default {
       type: Object,
       default: () => ({}),
     },
-    moreNormdata: {
-      type: Array,
-      default: () => [],
-    },
-    flavorDataes: {
-      type: Array,
-      default: () => [],
+    selectedSkuId: { type: Number, default: null },
+    selectedSku: { type: Object, default: null },
+  },
+  computed: {
+    visibleSkus() {
+      return (this.moreNormDishdata.skus || []).filter(sku => !(this.moreNormDishdata.requiresSkuChoice && sku.isDefault === 1))
     },
   },
   methods: {
-    checkMoreNormPop(specName, item) {
-      this.$emit("checkMoreNormPop", { specName, item });
+    selectSku(skuId) {
+      this.$emit('selectSku', skuId);
     },
     addShop(obj) {
       this.$emit("addShop", obj);
@@ -119,6 +112,9 @@ export default {
           font-family: PingFangSC, PingFangSC-Regular;
           font-weight: 400;
           color: #333333;
+        }
+        .unavailable {
+          opacity: 0.45;
         }
         .act {
           background: #eef4ff;

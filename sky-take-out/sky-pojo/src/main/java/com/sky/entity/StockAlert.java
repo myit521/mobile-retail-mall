@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class StockAlert implements Serializable {
+    private Long skuId;
+
 
     // 预警状态常量
     public static final Integer STATUS_PENDING = 0;   // 未处理

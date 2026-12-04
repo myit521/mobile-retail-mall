@@ -15,12 +15,22 @@
     <!-- end -->
     <view class="order_content">
       <view class="order_content_box">
+        <view v-if="previewLoading">正在加载结算信息…</view>
+        <view v-if="previewError">
+          <text>{{ previewError }}</text>
+          <button @click="loadPreview" :disabled="previewLoading || submitting || submitted">重新确认</button>
+        </view>
+        <view v-if="submitted">
+          <text>订单已创建，待付款</text>
+          <button @click="goCreatedOrder">查看订单详情</button>
+        </view>
+        <view>订单创建后为待付款，支付功能暂未开放</view>
         <!-- 订单明细 -->
         <view class="order_list_cont">
           <!-- 商品详情 -->
           <product-detail
             :orderDataes="orderDataes"
-            :showDisplay="showDisplay"
+            :showDisplay.sync="showDisplay"
             :orderDishNumber="orderDishNumber"
             :orderListDataes="orderListDataes"
             :orderDishPrice="orderDishPrice"
@@ -44,9 +54,10 @@
           <text class="ico">￥ </text> {{ Number(orderDishPrice || 0).toFixed(2) }}
         </view>
         <view class="order_but">
-          <view class="order_but_rit disabled-btn">
-            暂未开放支付功能
-          </view>
+          <button class="order_but_rit" :class="{ 'disabled-btn': previewLoading || !preview || submitting || submitted }"
+            :disabled="previewLoading || !preview || submitting || submitted" @click="submitOrder">
+            {{ submitting ? '提交中…' : '提交订单' }}
+          </button>
         </view>
       </view>
       <!-- end -->

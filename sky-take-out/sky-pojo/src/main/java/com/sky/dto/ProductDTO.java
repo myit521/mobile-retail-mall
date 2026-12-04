@@ -10,6 +10,8 @@ import java.util.List;
 @Data
 public class ProductDTO implements Serializable {
 
+    private List<ProductSkuDTO> skus;
+
     private Long id;
     //商品名称
     private String name;

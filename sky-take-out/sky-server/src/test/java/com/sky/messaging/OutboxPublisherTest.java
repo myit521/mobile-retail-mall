@@ -30,6 +30,35 @@ import static org.mockito.Mockito.when;
 class OutboxPublisherTest {
 
     @Test
+    void defaultUuidWorkerProducesDistinctBoundedLeaseTokens() {
+        OutboxEventMapper mapper = mock(OutboxEventMapper.class);
+        RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        java.util.Set<String> owners = new java.util.HashSet<>();
+        when(mapper.claimNext(any(), any(), any())).thenAnswer(call -> {
+            String owner = call.getArgument(0);
+            assertThat(owner).matches("[0-9a-f]{32}");
+            assertThat(owners.add(owner)).isTrue();
+            return null;
+        });
+        for (String worker : java.util.List.of(java.util.UUID.randomUUID().toString(), "x".repeat(64), " short ")) {
+            OutboxPublisher publisher = new OutboxPublisher(mapper, rabbit, worker, Duration.ofSeconds(30),
+                    Duration.ofSeconds(2), Duration.ofSeconds(8), Duration.ofSeconds(1), 3, 512);
+            publisher.claim(); publisher.claim();
+        }
+        assertThat(owners).hasSize(6);
+    }
+
+    @Test
+    void invalidWorkerIdentitiesRejectClearly() {
+        for (String worker : java.util.Arrays.asList(null, "", "  ", "x".repeat(65))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> new OutboxPublisher(
+                    mock(OutboxEventMapper.class), mock(RabbitTemplate.class), worker, Duration.ofSeconds(30),
+                    Duration.ofSeconds(2), Duration.ofSeconds(8), Duration.ofSeconds(1), 3, 512))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("worker");
+        }
+    }
+
+    @Test
     void ackMarksClaimedEventSentUsingEventIdAsCorrelation() {
         OutboxEventMapper mapper = mock(OutboxEventMapper.class);
         RabbitTemplate rabbit = mock(RabbitTemplate.class);

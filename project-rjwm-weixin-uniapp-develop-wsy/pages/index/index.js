@@ -10,6 +10,7 @@ import {
 	getProductListByCategoryId,
 	// 获取购物车集合
 	getShoppingCartList,
+	removeShoppingCartItem,
 	// 新的购物车添加逻辑接口
 	newAddShoppingCartAdd,
 	// 新的购物车减少接口
@@ -25,6 +26,8 @@ export default {
 		return {
 			// 去结算部分
 			openOrderCartList: false,
+			selectedCartIds: [],
+			cartSelectionInitialized: false,
 			// 左侧分类列表
 			typeListData: [],
 			dishListData: [],
@@ -34,11 +37,12 @@ export default {
 			openDetailPop: false,
 			openMoreNormPop: false,
 			moreNormDishdata: null,
-			moreNormdata: null,
+			selectedSkuId: null,
+			catalogVersion: 0,
+			catalogUnloaded: false,
+			cartMutating: false,
 			// 选中左侧分类的索引
 			typeIndex: 0,
-			// 规格有关的数组
-			flavorDataes: [],
 			// 已选商品数量
 			orderDishNumber: 0,
 			// 商品金额
@@ -64,6 +68,9 @@ export default {
 	},
 	//   计算属性
 	computed: {
+		selectedSku() {
+			return ((this.moreNormDishdata && this.moreNormDishdata.skus) || []).find(sku => sku.id === this.selectedSkuId) || null
+		},
 		// 购物车信息列表
 		orderListDataes: function () {
 			return this.orderListData()
@@ -100,6 +107,11 @@ export default {
 		},
 	},
 
+	onUnload() {
+		this.catalogUnloaded = true
+		this.catalogVersion++
+		this.closeMoreNorm()
+	},
 	onReady() {
 		this.getMenuItemTop()
 	},
@@ -125,6 +137,7 @@ export default {
 	methods: {
 		//   vuex储存信息
 		...mapMutations([
+			"setCheckoutCartIds",
 			"setShopInfo", //设置店铺信息
 			"setShopStatus", //设置店铺状态
 			"initdishListMut", //设置购物车订单
@@ -317,40 +330,48 @@ export default {
 				this.$set(item, 'image', '/static/imgDefault.png')
 			}
 		},
-		// 获取商品列表
+		// 展示价格和可售库存只来自当前可购买规格，不使用兼容总库存。
+		purchaseSkus(product) {
+			return (product.skus || []).filter(sku => sku.enabled === 1 && !(product.requiresSkuChoice && sku.isDefault === 1))
+		},
+		productPrice(product) {
+			const prices = this.purchaseSkus(product).map(sku => Number(sku.price))
+			if (!prices.length) return '--'
+			const lowest = Math.min(...prices)
+			return lowest.toFixed(2) + (product.requiresSkuChoice && prices.some(price => price !== lowest) ? '起' : '')
+		},
+		productStock(product) {
+			return this.purchaseSkus(product).reduce((total, sku) => total + Number(sku.stock), 0)
+		},
+		// 同一分类的旧响应也不能覆盖后一次刷新。
 		async getDishListDataes(params, index) {
-			const currentIndex = typeof index === "number" ? index : this.typeIndex
-			this.rightIdAndType = {
-				id: params.id,
-				index: currentIndex,
+			if (this.catalogUnloaded) return
+			const version = ++this.catalogVersion
+			const currentIndex = typeof index === 'number' ? index : this.typeIndex
+			this.rightIdAndType = { id: params.id, index: currentIndex }
+			try {
+				const res = await getProductListByCategoryId({ categoryId: params.id })
+				if (version !== this.catalogVersion) return
+				this.dishListData = res && res.code === 1 && Array.isArray(res.data)
+					? res.data.map(obj => ({ ...obj, image: this.normalizeProductImage(obj.image), type: 1, newCardNumber: 0 })) : []
+			} catch (err) {
+				if (version !== this.catalogVersion) return
+				this.dishListData = []
 			}
-			const param = {
-				categoryId: params.id,
-			}
-			await getProductListByCategoryId(param)
-				.then((res) => {
-					if (res && res.code === 1) {
-						this.dishListData =
-							res.data &&
-							res.data.map((obj) => ({
-								...obj,
-								image: this.normalizeProductImage(obj.image),
-								type: 1,
-								flavors: (obj.specList || []).map((spec) => ({
-									name: spec.specName,
-									value: JSON.stringify([spec.specValue]),
-								})),
-								newCardNumber: 0,
-							}))
-					} else {
-						this.dishListData = []
-					}
-				})
-				.catch((err) => {
-					this.dishListData = []
-					this.dishListItems = []
-				})
 			this.typeIndex = currentIndex
+			if (this.moreNormDishdata) {
+				const active = this.dishListData.find(item => item.id === this.moreNormDishdata.id)
+				if (!active) this.closeMoreNorm()
+				else {
+					this.moreNormDishdata = active
+					if (!this.selectedSku || !this.canPurchaseSku(active, this.selectedSku)) this.selectedSkuId = null
+				}
+			}
+			if (this.openDetailPop) {
+				const detail = this.dishListData.find(item => item.id === this.productDetails.id)
+				if (detail) this.productDetails = detail
+				else this.openDetailPop = false
+			}
 			this.setOrderNum()
 		},
 		// 获取首页店铺信息
@@ -374,120 +395,87 @@ export default {
 								image: this.normalizeProductImage(item.image),
 							}))
 							: []
+						this.syncCartSelection(cartList)
 						this.initdishListMut(cartList)
 						this.computOrderInfo()
 					}
 				})
 				.catch((err) => { })
 		},
-		// 加入购物车
+		canPurchaseSku(product, sku) {
+			return sku && sku.enabled === 1 && Number(sku.stock) > 0 && !(product.requiresSkuChoice && sku.isDefault === 1)
+		},
+		openSkuSelection(product) {
+			this.moreNormDishdata = product
+			this.selectedSkuId = null
+			if (!product.requiresSkuChoice) {
+				const only = (product.skus || []).find(sku => sku.isDefault === 1 && sku.enabled === 1)
+				if (only) this.selectedSkuId = only.id
+			}
+			this.openDetailPop = false
+			this.openMoreNormPop = true
+		},
+		selectSku(skuId) {
+			if (!this.moreNormDishdata) return
+			const sku = (this.moreNormDishdata.skus || []).find(row => row.id === skuId)
+			if (this.canPurchaseSku(this.moreNormDishdata, sku)) this.selectedSkuId = sku.id
+		},
 		async addDishAction(item, form) {
-			if (item.stock !== undefined && item.stock !== null && Number(item.stock) <= 0) {
-				uni.showToast({
-					title: "当前商品暂无库存",
-					icon: "none",
-				})
-				return false
-			}
-			// 规格
-			if (
-				this.openMoreNormPop &&
-				(!this.flavorDataes || this.flavorDataes.length <= 0)
-			) {
-				uni.showToast({
-					title: "请选择规格",
-					icon: "none",
-				})
-				return false
-			}
-			this.openMoreNormPop = false
-			// 实时更新obj.newCardNumber新添加的字段----加入购物车数量number
-			if (this.productDetails && typeof this.productDetails.dishNumber === 'number') {
-				this.productDetails.dishNumber++
-			}
-			if (
-				this.orderListDataes &&
-				!this.orderListDataes.some((n) => n.productId == item.id) &&
-				this.flavorDataes.length > 0
-			) {
-				item.flavorRemark = JSON.stringify(this.flavorDataes)
-			}
-			let specInfo = ""
-			let flavorRemark = []
-			if (item.flavorRemark) {
-				flavorRemark = JSON.parse(item.flavorRemark)
-			}
-			if (item.specInfo) {
-				specInfo = item.specInfo
-			} else if (flavorRemark.length > 0) {
-				specInfo = flavorRemark.map((spec) => `${spec.specName}:${spec.specValue}`).join('；')
+			if (this.cartMutating) return
+			let params
+			if (form === '购物车') {
+				if (item.purchasable !== true) return
+				params = { productId: item.productId, skuId: item.skuId, cartId: item.id }
 			} else {
-				specInfo = ""
-			}
-			let params = {
-				productId: item.id,
-				specInfo,
-			}
-			if (form === "购物车") {
-				params = {
-					productId: item.productId,
-					specInfo: item.specInfo || "",
+				const active = this.moreNormDishdata && this.moreNormDishdata.id === item.id
+				const sku = active ? this.selectedSku : !item.requiresSkuChoice
+					? (item.skus || []).find(row => row.isDefault === 1) : null
+				if (!this.canPurchaseSku(item, sku)) {
+					if (!active) this.openSkuSelection(item)
+					uni.showToast({ title: '请选择有库存的规格', icon: 'none' })
+					return false
 				}
+				params = { productId: item.id, skuId: sku.id }
 			}
-			newAddShoppingCartAdd(params)
-				.then((res) => {
-					if (res.code === 1) {
-						// 调用一次购物车集合---初始化
-						this.getTableOrderDishListes()
-						// 重新拉取当前分类商品列表
-						this.getDishListDataes(this.rightIdAndType, this.rightIdAndType.index)
-						this.flavorDataes = []
-					}
-				})
-				.catch((err) => { })
+			this.cartMutating = true
+			try {
+				const res = await newAddShoppingCartAdd(params)
+				if (res.code !== 1) throw new Error(res.msg || '加入失败')
+				this.closeMoreNorm()
+				await this.getTableOrderDishListes()
+				await this.getDishListDataes(this.rightIdAndType, this.rightIdAndType.index)
+			} catch (err) {
+				uni.showToast({ title: err.message || err.msg || (err.data && err.data.msg) || '加入失败', icon: 'none' })
+			} finally {
+				this.cartMutating = false
+			}
 		},
-		// 加入购物车
 		addShop(item) {
-			this.productDetails = item
-			this.addDishAction(item, "普通")
+			return this.addDishAction(item, '普通')
 		},
-		// 从购物车减少商品
 		async redDishAction(item, form) {
-			if (this.productDetails && typeof this.productDetails.dishNumber === 'number' && this.productDetails.dishNumber > 0) {
-				this.productDetails.dishNumber--
-			}
-			let specInfo = ""
-			let flavorRemark = []
-			if (item.flavorRemark) {
-				flavorRemark = JSON.parse(item.flavorRemark)
-			}
-			if (item.specInfo) {
-				specInfo = item.specInfo
-			} else if (flavorRemark.length > 0) {
-				specInfo = flavorRemark.map((spec) => `${spec.specName}:${spec.specValue}`).join('；')
-			} else {
-				specInfo = ""
-			}
-			let params = {
-				productId: item.id,
-				specInfo,
-			}
-			if (form === "购物车") {
-				params = {
-					productId: item.productId,
-					specInfo: item.specInfo || "",
+			if (this.cartMutating) return
+			if (form !== '购物车') {
+				const rows = this.orderListDataes.filter(row => row.productId === item.id)
+				if (rows.length > 1) {
+					this.openDetailPop = false
+					this.openOrderCartList = true
+					return
 				}
+				if (rows.length === 0) return
+				item = rows[0]
 			}
-			await newShoppingCartSub(params)
-				.then((res) => {
-					if (res.code === 1) {
-						// 调用一次购物车集合---初始化
-						this.getTableOrderDishListes()
-						// 重新拉取当前分类商品列表
-						this.getDishListDataes(this.rightIdAndType, this.rightIdAndType.index)
-					}
-				})
-				.catch((err) => { })
+			this.cartMutating = true
+			try {
+				const res = await newShoppingCartSub({ productId: item.productId, skuId: item.skuId, cartId: item.id })
+				if (res.code !== 1) throw new Error(res.msg || '减少失败')
+				await this.getTableOrderDishListes()
+				await this.getDishListDataes(this.rightIdAndType, this.rightIdAndType.index)
+			} catch (err) {
+				uni.showToast({ title: err.message || err.msg || (err.data && err.data.msg) || '减少失败', icon: 'none' })
+			} finally {
+				this.cartMutating = false
+			}
 		},
 		// 清空购物车
 		clearCardOrder() {
@@ -510,54 +498,51 @@ export default {
 		dishClose() {
 			this.openDetailPop = false
 		},
-		// 多规格数据处理
 		moreNormDataesHandle(item) {
-			this.flavorDataes.splice(0)
-			this.moreNormDishdata = item
-			this.openDetailPop = false
-			this.openMoreNormPop = true
-			this.moreNormdata = (item.flavors || []).map((obj) => ({
-				...obj,
-				value: typeof obj.value === 'string' ? JSON.parse(obj.value) : (obj.value || []),
-			}))
-			this.moreNormdata.forEach((item) => {
-				if (item.value && item.value.length > 0) {
-					this.flavorDataes.push({
-						specName: item.name,
-						specValue: item.value[0],
-					})
-				}
-			})
+			this.openSkuSelection(item)
 		},
-		// 选规格 处理一行只能选择一种
-		checkMoreNormPop(val) {
-			const specName = val.specName
-			const item = val.item
-			const currentIndex = this.flavorDataes.findIndex((it) => it.specName === specName)
-			const selected = {
-				specName,
-				specValue: item,
-			}
-			if (currentIndex === -1) {
-				this.flavorDataes.push(selected)
-			} else {
-				this.$set(this.flavorDataes, currentIndex, selected)
-			}
-		},
-		// 关闭规格弹窗
 		closeMoreNorm() {
-			this.flavorDataes.splice(0, this.flavorDataes.length)
+			this.selectedSkuId = null
+			this.moreNormDishdata = null
 			this.openMoreNormPop = false
 		},
-		// 订单里和总订单价格计算
+		syncCartSelection(rows) {
+			const previous = new Set(this.orderListDataes.map(row => row.id))
+			const selected = new Set(this.selectedCartIds)
+			this.selectedCartIds = rows.filter(row => row.purchasable === true &&
+				(!this.cartSelectionInitialized || selected.has(row.id) || !previous.has(row.id)))
+				.map(row => row.id)
+			this.cartSelectionInitialized = true
+		},
+		toggleCartItem(row) {
+			if (row.purchasable !== true) return
+			this.selectedCartIds = this.selectedCartIds.includes(row.id)
+				? this.selectedCartIds.filter(id => id !== row.id)
+				: [...this.selectedCartIds, row.id]
+			this.computOrderInfo()
+		},
+		async removeCartItem(row) {
+			try {
+				const response = await removeShoppingCartItem(row.id)
+				if (response.code !== 1) throw new Error(response.msg || '移除失败')
+				await this.getTableOrderDishListes()
+				this.setOrderNum()
+			} catch (error) {
+				uni.showToast({ title: error.message || error.msg || (error.data && error.data.msg) || '移除失败', icon: 'none' })
+			}
+		},
+		goCheckout() {
+			const ids = this.orderListDataes.filter(row => row.purchasable === true && this.selectedCartIds.includes(row.id)).map(row => row.id)
+			if (this.shopStatus !== 1 || !ids.length) return
+			this.setCheckoutCartIds(ids.slice())
+			uni.navigateTo({ url: '/pages/order/index' })
+		},
+		// 只汇总所选可购买商品，使用分计算展示金额
 		computOrderInfo() {
-			let oriData = this.orderListDataes
-			this.orderDishNumber = this.orderDishPrice = 0
-			oriData.map((n, i) => {
-				this.orderDishNumber += n.number
-				this.orderDishPrice += n.number * n.amount
-			})
-			this.orderDishPrice = this.orderDishPrice
+			const selected = new Set(this.selectedCartIds)
+			const rows = this.orderListDataes.filter(row => row.purchasable === true && selected.has(row.id))
+			this.orderDishNumber = rows.reduce((total, row) => total + row.number, 0)
+			this.orderDishPrice = rows.reduce((total, row) => total + Math.round(Number(row.amount) * 100) * row.number, 0) / 100
 		},
 		// 更新商品已加入购物车数量
 		setOrderNum() {
@@ -566,13 +551,12 @@ export default {
 			ODate &&
 				ODate.map((obj) => {
 					obj.dishNumber = 0
-					obj.flavors = (obj.flavors || []).filter((value) => value && value.name)
 
 					if (CData.length > 0) {
 						CData &&
 							CData.forEach((tg) => {
 								if (obj.id === tg.productId) {
-									obj.dishNumber = tg.number
+									obj.dishNumber += tg.number
 								}
 							})
 					}

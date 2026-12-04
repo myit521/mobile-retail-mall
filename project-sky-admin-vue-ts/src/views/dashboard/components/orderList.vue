@@ -193,8 +193,7 @@
               :class="{ status3: [3, 4].includes(dialogOrderStatus) }"
             >
               {{
-                orderList.filter((item) => item.value === dialogOrderStatus)[0]
-                  .label
+                (orderList.find((item) => item.value === dialogOrderStatus) || { label: '未知状态' }).label
               }}
             </div>
           </div>
@@ -463,7 +462,7 @@ export default class extends Vue {
       value: 3,
     },
     {
-      label: '处理中',
+      label: '待取货',
       value: 4,
     },
     {
@@ -500,18 +499,19 @@ export default class extends Vue {
       status: status,
     }
     const data = await getOrderDetailPage(params)
-    this.orderData = data.data.data.records
-    this.counts = data.data.data.total
+    const { records, total } = data.data.data
+    this.orderData = records
+    this.counts = total
     this.$emit('getOrderListBy3Status')
     if (
       this.dialogOrderStatus === 2 &&
       this.status === 2 &&
       this.isAutoNext &&
       !this.isTableOperateBtn &&
-      data.data.records.length > 1
+      records.length > 0
     ) {
-      const row = data.data.records[0]
-      this.goDetail(row.id, row.status, row, row)
+      const row = records[0]
+      this.goDetail(row.id, row.status, row)
     } else {
       return null
     }
@@ -595,8 +595,8 @@ export default class extends Vue {
     this.$message.warning('请前往订单管理页处理该操作')
   }
   // 查看详情
-  async goDetail(id: any, status: number, row: any, event) {
-    event.stopPropagation()
+  async goDetail(id: any, status: number, row: any, event?) {
+    if (event) event.stopPropagation()
     // console.log(111, index, row)
     this.diaForm = []
     this.dialogVisible = true

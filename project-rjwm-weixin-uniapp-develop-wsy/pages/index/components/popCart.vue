@@ -21,8 +21,9 @@
         <view
           class="type_item"
           v-for="(obj, index) in item.dishList"
-          :key="index"
+          :key="obj.id"
         >
+          <checkbox :checked="selectedCartIds.includes(obj.id)" :disabled="obj.purchasable !== true" @click.stop="toggleCartItem(obj)" />
           <view class="dish_img"
             ><image
               mode="aspectFill"
@@ -33,6 +34,8 @@
           ></view>
           <view class="dish_info">
             <view class="dish_name">{{ obj.name }}</view>
+            <view v-if="obj.purchasable !== true" class="invalid_reason">{{ obj.invalidReason || '当前商品不可购买' }}</view>
+            <view class="remove_item" @click.stop="removeCartItem(obj)">移除</view>
             <view class="dish_dishFlavor" v-if="obj.specInfo">{{
               obj.specInfo
             }}</view>
@@ -65,6 +68,10 @@
 export default {
   // 获取父级传的数据
   props: {
+    selectedCartIds: {
+      type: Array,
+      default: () => [],
+    },
     orderAndUserInfo: {
       type: Array,
       default: () => [],
@@ -75,6 +82,12 @@ export default {
     },
   },
   methods: {
+    toggleCartItem(row) {
+      if (row.purchasable === true) this.$emit('toggleCartItem', row)
+    },
+    removeCartItem(row) {
+      this.$emit('removeCartItem', row)
+    },
     clearCardOrder() {
       this.$emit("clearCardOrder");
     },
@@ -250,6 +263,17 @@ export default {
       width: 100%;
       height: 120rpx;
     }
+  }
+  .invalid_reason {
+    color: #c0392b;
+    font-size: 24rpx;
+    margin-top: 44rpx;
+  }
+  .remove_item {
+    display: inline-block;
+    color: #666;
+    font-size: 24rpx;
+    padding: 12rpx 0;
   }
   .dish_dishFlavor {
     position: absolute;

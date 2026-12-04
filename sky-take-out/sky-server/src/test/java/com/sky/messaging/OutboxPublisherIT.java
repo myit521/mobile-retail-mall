@@ -108,6 +108,26 @@ class OutboxPublisherIT extends IntegrationTestBase {
     }
 
     @Test
+    void defaultWorkerClaimAndAckPersistsWithoutTruncation() throws Exception {
+        assertThat(jdbc.queryForObject("SELECT @@sql_mode", String.class)).contains("STRICT_TRANS_TABLES");
+        String eventId = insertPending("DEFAULT_UUID");
+        OutboxPublisher worker = publisher(UUID.randomUUID().toString());
+        OutboxEvent first = worker.claim();
+        assertThat(first.getLeaseOwner()).matches("[0-9a-f]{32}");
+        jdbc.update("UPDATE outbox_event SET lease_expires_at=DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE event_id=?", eventId);
+        OutboxEvent second = publisher("x".repeat(64)).claim();
+        assertThat(second.getLeaseOwner()).isNotEqualTo(first.getLeaseOwner());
+        assertThat(events.markSent(eventId, first.getLeaseOwner())).isZero();
+        assertThat(events.markSent(eventId, second.getLeaseOwner())).isEqualTo(1);
+        assertThat(status(eventId)).isEqualTo("SENT");
+        declareBoundQueue();
+        String published = insertPending("DEFAULT_PUBLISH");
+        assertThat(worker.publishNext()).isTrue();
+        assertThat(status(published)).isEqualTo("SENT");
+        assertThat(rabbit.receive(TEST_QUEUE, 5000)).isNotNull();
+    }
+
+    @Test
     void usesDedicatedDatabaseSchema() {
         assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo(TEST_DATABASE);
     }

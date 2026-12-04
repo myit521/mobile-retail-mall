@@ -6,9 +6,11 @@ import javax.validation.constraints.NotNull;
 import javax.validation.constraints.DecimalMin;
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 public class OrdersSubmitDTO implements Serializable {
+    private List<Long> cartIds;
     //付款方式
     @NotNull(message = "付款方式不能为空")
     private Integer payMethod;

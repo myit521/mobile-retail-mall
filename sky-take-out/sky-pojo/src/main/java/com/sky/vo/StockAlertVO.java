@@ -16,6 +16,10 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class StockAlertVO implements Serializable {
+    private String skuLabel;
+
+    private Long skuId;
+
 
     private static final long serialVersionUID = 1L;
 

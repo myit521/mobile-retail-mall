@@ -24,15 +24,36 @@
         </div>
         <div>
           <el-form-item label="商品价格:" prop="price">
-            <el-input v-model="ruleForm.price" placeholder="请设置商品价格" />
+            <el-input v-if="!ruleForm.skus || !ruleForm.skus.length" v-model="ruleForm.price" placeholder="请设置商品价格" />
+            <span v-else>价格按下方启用规格配置</span>
           </el-form-item>
           <el-form-item label="库存数量:" prop="stock">
-            <el-input-number v-model="ruleForm.stock" :min="0" placeholder="库存数量" />
+            <el-input-number v-if="actionType === 'edit' || !hasVariants" v-model="ruleForm.stock" :min="0" :disabled="actionType === 'edit'" placeholder="库存数量" />
+            <span v-else>由下方各规格初始库存合计</span>
+            <div v-if="actionType === 'edit'">
+              库存只读，请前往<router-link to="/stock">库存调整</router-link>修改
+            </div>
           </el-form-item>
         </div>
         <div>
           <el-form-item label="预警阈值:">
             <el-input-number v-model="ruleForm.alertThreshold" :min="0" placeholder="低于此值触发预警" />
+          </el-form-item>
+        </div>
+
+        <div class="sku-config">
+          <el-form-item label="具体规格:">
+            <el-button type="text" @click="addSku">添加具体规格</el-button>
+            <div v-for="(sku, index) in ruleForm.skus" :key="sku.id || 'new-' + index">
+              <el-input v-model="sku.label" placeholder="完整组合，如 黑色 / 128GB" maxlength="100" />
+              <el-input v-model="sku.price" placeholder="规格价格（元）" />
+              <el-checkbox v-model="sku.enabled" :true-label="1" :false-label="0"
+                           :disabled="sku.isDefault === 1 && hasVariants">启用</el-checkbox>
+              <span v-if="sku.isDefault === 1 && hasVariants">保留默认库存（不可购买）</span>
+              <el-input-number v-if="actionType === 'add'" v-model="sku.initialStock" :min="0" :max="2147483647" label="初始库存" />
+              <span v-else>库存：{{ sku.stock || 0 }}（只读）</span>
+            </div>
+            <div v-if="hasVariants">具体规格分别定价；库存调整请前往<router-link to="/stock">库存调整</router-link></div>
           </el-form-item>
         </div>
 
@@ -61,17 +82,14 @@
                       style="width: 200px" />
           </el-form-item>
           <el-form-item label="位置编号:">
-            <el-input v-model="locationForm.locationCode"
+            <el-input v-model="locationForm.positionCode"
                       placeholder="如：A-01-03（可选）"
                       style="width: 200px" />
           </el-form-item>
         </div>
         <div>
-          <el-form-item label="货架行:">
-            <el-input-number v-model="locationForm.row" :min="1" />
-          </el-form-item>
-          <el-form-item label="货架列:">
-            <el-input-number v-model="locationForm.col" :min="1" />
+          <el-form-item label="货架层数:">
+            <el-input-number v-model="locationForm.layerNum" :min="1" />
           </el-form-item>
         </div>
 
@@ -147,14 +165,14 @@ export default class extends Vue {
     status: 1,
     categoryId: '',
     stock: 0,
-    alertThreshold: 0
+    alertThreshold: 0,
+    skus: []
   }
 
   private locationForm: any = {
     shelfCode: '',
-    locationCode: '',
-    row: 1,
-    col: 1
+    positionCode: '',
+    layerNum: 1
   }
 
   get rules() {
@@ -184,7 +202,8 @@ export default class extends Vue {
         {
           required: true,
           validator: (rules: any, value: string, callback: Function) => {
-            const reg = /^([1-9]\d{0,5}|0)(\.\d{1,2})?$/
+            if (this.ruleForm.skus && this.ruleForm.skus.length) return callback()
+            const reg = /^([1-9]\d{0,7}|0)(\.\d{1,2})?$/
             if (!reg.test(value) || Number(value) <= 0) {
               callback(new Error('商品价格格式有误，请输入大于零且最多保留两位小数的金额'))
             } else {
@@ -234,6 +253,7 @@ export default class extends Vue {
       this.ruleForm = {
         ...d,
         price: String(d.price),
+        skus: (d.skus || []).map((sku: any) => ({ ...sku, price: String(sku.price) })),
         stock: d.stock || 0,
         alertThreshold: d.alertThreshold || 0
       }
@@ -254,9 +274,8 @@ export default class extends Vue {
           const loc = res.data.data
           this.locationForm = {
             shelfCode: loc.shelfCode || '',
-            locationCode: loc.locationCode || '',
-            row: loc.row || 1,
-            col: loc.col || 1
+            positionCode: loc.positionCode || '',
+            layerNum: loc.layerNum || 1
           }
         }
       })
@@ -274,13 +293,22 @@ export default class extends Vue {
   private resetForm() {
     this.imageUrl = ''
     this.selectedPhoneModelIds = []
-    this.locationForm = { shelfCode: '', locationCode: '', row: 1, col: 1 }
+    this.locationForm = { shelfCode: '', positionCode: '', layerNum: 1 }
     this.ruleForm = {
       name: '', id: '', price: '', image: '',
       description: '', status: 1, categoryId: '',
-      stock: 0, alertThreshold: 0
+      stock: 0, alertThreshold: 0, skus: []
     }
     this.restKey++
+  }
+
+  get hasVariants() {
+    return (this.ruleForm.skus || []).some((sku: any) => sku.isDefault !== 1)
+  }
+
+  private addSku() {
+    this.ruleForm.skus.push({ label: '', price: '', enabled: 1, ...(this.ruleForm.id ? { stock: 0 } : { initialStock: 0 }) })
+    this.ruleForm.skus.filter((sku: any) => sku.isDefault === 1).forEach((sku: any) => { sku.enabled = 0 })
   }
 
   private submitForm(formName: any, st: any) {
@@ -288,7 +316,19 @@ export default class extends Vue {
       if (valid) {
         if (!this.ruleForm.image) return this.$message.error('商品图片不能为空')
         const params: any = { ...this.ruleForm }
-        params.price = Number(params.price)
+        params.price = String(params.price)
+        if (this.ruleForm.skus && this.ruleForm.skus.length) {
+          delete params.price
+          delete params.stock
+          params.skus = this.ruleForm.skus.map((sku: any) => {
+            const row: any = { label: sku.label.trim(), price: String(sku.price), enabled: sku.isDefault === 1 && this.hasVariants ? 0 : sku.enabled }
+            if (sku.id != null) row.id = sku.id
+            if (!this.ruleForm.id) row.initialStock = Number(sku.initialStock || 0)
+            return row
+          })
+        } else {
+          delete params.skus
+        }
         params.status = this.actionType === 'add' ? 1 : (this.ruleForm.status ? 1 : 0)
         // 将选中的型号 IDs 放入提交参数
         params.phoneModelIds = this.selectedPhoneModelIds || []
@@ -314,6 +354,7 @@ export default class extends Vue {
               this.$message.error('请求出错了：' + err.message)
             })
         } else {
+          delete params.stock
           delete params.createTime
           delete params.updateTime
           editProduct(params)

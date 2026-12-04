@@ -4,14 +4,14 @@
 <mapper namespace="com.sky.inventory.internal.persistence.StockLogMapper">
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        insert into stock_log (product_id, change_type, change_quantity, before_stock, after_stock,
+        insert into stock_log (product_id, sku_id, sku_label, change_type, change_quantity, before_stock, after_stock,
                                order_id, remark, operator_id, create_time)
-        values (#{productId}, #{changeType}, #{changeQuantity}, #{beforeStock}, #{afterStock},
+        values (#{productId}, #{skuId}, #{skuLabel}, #{changeType}, #{changeQuantity}, #{beforeStock}, #{afterStock},
                 #{orderId}, #{remark}, #{operatorId}, #{createTime})
     </insert>
 
     <select id="selectPage" resultType="com.sky.vo.StockLogVO">
-        select sl.id, sl.product_id, p.name as product_name,
+        select sl.id, sl.product_id, sl.sku_id, sl.sku_label, p.name as product_name,
                sl.change_type, sl.change_quantity, sl.before_stock, sl.after_stock,
                sl.order_id, sl.remark, sl.operator_id, e.name as operator_name,
                sl.create_time
@@ -19,8 +19,12 @@
         left join product p on sl.product_id = p.id
         left join employee e on sl.operator_id = e.id
         <where>
+            <if test="skuId != null">and sl.sku_id = #{skuId}</if>
             <if test="productId != null">
                 and sl.product_id = #{productId}
+            </if>
+            <if test="productName != null and productName != ''">
+                and p.name like concat('%', #{productName}, '%')
             </if>
             <if test="changeType != null">
                 and sl.change_type = #{changeType}

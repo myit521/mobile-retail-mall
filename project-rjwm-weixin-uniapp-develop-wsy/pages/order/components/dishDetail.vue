@@ -25,7 +25,7 @@
         </view>
       </view>
       <view class="iconUp">
-        <view class="toggle_more" @click="showDisplay = !showDisplay" v-if="orderListDataes.length > 3">
+        <view class="toggle_more" @click="$emit('update:showDisplay', !showDisplay)" v-if="orderListDataes.length > 3">
           <text>{{ !showDisplay ? "展开更多" : "点击收起" }}</text>
           <image class="icon_img" :class="showDisplay ? 'icon_imgDown' : ''" src="../../../static/toRight.png" mode="">
           </image>

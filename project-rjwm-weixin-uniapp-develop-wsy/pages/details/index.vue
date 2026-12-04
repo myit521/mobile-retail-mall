@@ -13,7 +13,7 @@
         <!-- end -->
         <!-- 订单详情 -->
         <order-detail :orderDataes="orderDataes" :orderDetailsData="orderDetailsData"
-          :showDisplay="showDisplay"></order-detail>
+          :showDisplay.sync="showDisplay"></order-detail>
         <!-- end -->
         <!-- 联系店铺 -->
         <view class="box contactMerchant">

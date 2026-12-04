@@ -136,6 +136,7 @@ export default class extends Vue {
 
   private async init(isSearch?: boolean) {
     this.isSearch = isSearch
+    if (isSearch === true) this.page = 1
     const params = {
       page: this.page,
       pageSize: this.pageSize,

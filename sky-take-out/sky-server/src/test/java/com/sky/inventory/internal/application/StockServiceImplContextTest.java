@@ -16,7 +16,7 @@ import static org.mockito.Mockito.mock;
 class StockServiceImplContextTest {
 
     @Test
-    void startsWithOnlyItsFiveMapperCollaborators() {
+    void startsWithOnlyItsSixMapperCollaborators() {
         assertDoesNotThrow(() -> {
             try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
                 context.register(StockServiceImpl.class, MapperCollaborators.class);
@@ -28,6 +28,9 @@ class StockServiceImplContextTest {
 
     @Configuration(proxyBeanMethods = false)
     static class MapperCollaborators {
+
+        @Bean
+        com.sky.inventory.internal.persistence.InventorySkuMapper inventorySkuMapper() { return mock(com.sky.inventory.internal.persistence.InventorySkuMapper.class); }
 
         @Bean
         InventoryProductMapper inventoryProductMapper() {

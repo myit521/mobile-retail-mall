@@ -11,6 +11,8 @@ import java.io.Serializable;
  */
 @Data
 public class StockAdjustDTO implements Serializable {
+    private Long skuId;
+
 
     //商品ID
     @NotNull(message = "商品ID不能为空")

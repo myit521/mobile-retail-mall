@@ -18,6 +18,9 @@ import java.util.List;
 @AllArgsConstructor
 public class ProductVO implements Serializable {
 
+    private List<ProductSkuVO> skus;
+    private boolean requiresSkuChoice;
+
     private Long id;
     //商品名称
     private String name;
@@ -31,6 +34,8 @@ public class ProductVO implements Serializable {
     private BigDecimal price;
     //库存
     private Integer stock;
+    //低库存预警阈值
+    private Integer alertThreshold;
     //图片
     private String image;
     //描述信息

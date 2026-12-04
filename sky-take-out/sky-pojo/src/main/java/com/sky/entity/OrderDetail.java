@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OrderDetail implements Serializable {
+    private Long skuId;
+
 
     private static final long serialVersionUID = 1L;
 

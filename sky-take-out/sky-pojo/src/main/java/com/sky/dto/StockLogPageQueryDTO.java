@@ -11,6 +11,8 @@ import java.time.LocalDateTime;
  */
 @Data
 public class StockLogPageQueryDTO implements Serializable {
+    private Long skuId;
+
 
     private int page;
 
@@ -18,6 +20,9 @@ public class StockLogPageQueryDTO implements Serializable {
 
     //商品ID
     private Long productId;
+
+    //商品名称
+    private String productName;
 
     //变动类型
     private Integer changeType;

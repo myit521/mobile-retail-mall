@@ -224,8 +224,7 @@
               :class="{ status3: [3, 4].includes(dialogOrderStatus) }"
             >
               {{
-                orderList.filter((item) => item.value === dialogOrderStatus)[0]
-                  .label
+                (orderList.find((item) => item.value === dialogOrderStatus) || { label: '未知状态' }).label
               }}
             </div>
           </div>
@@ -473,6 +472,7 @@ export default class extends Vue {
     { label: '待付款', value: 1 },
     { label: '待确认', value: 2 },
     { label: '待处理', value: 3 },
+    { label: '待取货', value: 4 },
     { label: '已完成', value: 5 },
     { label: '已取消', value: 6 },
   ]

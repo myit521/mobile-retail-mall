@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 @Service
 @Slf4j
@@ -17,7 +18,7 @@ public class IdSegmentServiceImpl implements IdSegmentService {
     private IdSegmentMapper idSegmentMapper;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public SegmentRange nextSegment(String bizTag) {
         IdSegment current = idSegmentMapper.getByBizTag(bizTag);
         if (current == null) {

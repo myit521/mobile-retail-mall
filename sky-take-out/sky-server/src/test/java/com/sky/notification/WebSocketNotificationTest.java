@@ -37,7 +37,7 @@ class WebSocketNotificationTest {
 
     @Test void actualAdminTicketShapeConnectsAndIdentityComesFromTicket() throws Exception {
         TokenSessionService auth = mock(TokenSessionService.class);
-        when(auth.isAdminSessionValid("admin-session")).thenReturn(true);
+        when(auth.isAdminSessionValid("admin-session", 42L)).thenReturn(true);
         WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
         WebSocketTicketService tickets = mock(WebSocketTicketService.class);
         when(tickets.consume("one-time-ticket")).thenReturn(Optional.of(principal("42", "admin-session", 600)));
@@ -65,7 +65,7 @@ class WebSocketNotificationTest {
 
     @Test void sendsOnSameSessionAreSerializedWithoutEviction() throws Exception {
         TokenSessionService auth = mock(TokenSessionService.class);
-        when(auth.isAdminSessionValid("session")).thenReturn(true);
+        when(auth.isAdminSessionValid("session", 7L)).thenReturn(true);
         WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
         BlockingRemote remote = new BlockingRemote();
         Session socket = session(null, remote);
@@ -100,6 +100,18 @@ class WebSocketNotificationTest {
         verify(expired).close(any(CloseReason.class)); verifyNoInteractions(expiredRemote);
     }
 
+    @Test void roleRevocationClosesExistingConnectionBeforeDelivery() throws Exception {
+        TokenSessionService auth = mock(TokenSessionService.class);
+        when(auth.isAdminSessionValid("s")).thenReturn(true);
+        WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
+        RemoteEndpoint.Basic remote = mock(RemoteEndpoint.Basic.class);
+        Session socket = session(null, remote);
+        registry.open(principal("7", "s", 60), socket);
+        assertThat(registry.sendTo("7", "message")).isFalse();
+        verify(socket).close(any(CloseReason.class));
+        verifyNoInteractions(remote);
+    }
+
     @Test void replacementClosesOldAndItsCallbackCannotRemoveNew() throws Exception {
         TokenSessionService auth = mock(TokenSessionService.class);
         WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
@@ -128,6 +140,76 @@ class WebSocketNotificationTest {
         TransactionSynchronizationManager.getSynchronizations().get(0)
                 .afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
         verify(registry, never()).sendTo(any(), any());
+    }
+
+    @Test void authenticationFailureDoesNotAbortHealthyRecipients() throws Exception {
+        for (String failingId : new String[]{"7", "8"}) {
+            String healthyId = failingId.equals("7") ? "8" : "7";
+            TokenSessionService auth = mock(TokenSessionService.class);
+            when(auth.isAdminSessionValid("s" + failingId, Long.valueOf(failingId)))
+                    .thenThrow(new IllegalStateException("identity unavailable"));
+            when(auth.isAdminSessionValid("s" + healthyId, Long.valueOf(healthyId))).thenReturn(true);
+            WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
+            RemoteEndpoint.Basic failedRemote = mock(RemoteEndpoint.Basic.class), healthyRemote = mock(RemoteEndpoint.Basic.class);
+            Session failed = session(null, failedRemote), healthy = session(null, healthyRemote);
+            registry.open(principal(failingId, "s" + failingId, 60), failed);
+            registry.open(principal(healthyId, "s" + healthyId, 60), healthy);
+            registry.broadcast("message");
+            verify(healthyRemote).sendText("message"); verifyNoInteractions(failedRemote);
+            verify(failed).close(any(CloseReason.class));
+            assertThat(registry.contains(failingId, failed)).isFalse();
+            assertThat(registry.contains(healthyId, healthy)).isTrue();
+        }
+    }
+
+    @Test void directSendAuthenticationExceptionReturnsFalseAndCloses() throws Exception {
+        TokenSessionService auth = mock(TokenSessionService.class);
+        when(auth.isAdminSessionValid("s", 7L)).thenThrow(new IllegalStateException("unavailable"));
+        WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
+        RemoteEndpoint.Basic remote = mock(RemoteEndpoint.Basic.class);
+        Session socket = session(null, remote);
+        registry.open(principal("7", "s", 60), socket);
+        assertThat(registry.sendTo("7", "message")).isFalse();
+        verifyNoInteractions(remote); verify(socket).close(any(CloseReason.class));
+        assertThat(registry.size()).isZero();
+    }
+
+    @Test void transportOpenAndSendFailuresAreIsolated() throws Exception {
+        for (boolean openFailure : new boolean[]{true, false}) {
+            TokenSessionService auth = mock(TokenSessionService.class);
+            when(auth.isAdminSessionValid("s", 7L)).thenReturn(true);
+            when(auth.isAdminSessionValid("healthy", 8L)).thenReturn(true);
+            WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
+            RemoteEndpoint.Basic remote = mock(RemoteEndpoint.Basic.class), healthyRemote = mock(RemoteEndpoint.Basic.class);
+            Session socket = session(null, remote), healthy = session(null, healthyRemote);
+            if (openFailure) when(socket.isOpen()).thenThrow(new IllegalStateException("open failed")).thenReturn(true);
+            else doThrow(new IOException("send failed")).when(remote).sendText("message");
+            registry.open(principal("7", "s", 60), socket);
+            registry.open(principal("8", "healthy", 60), healthy);
+            registry.broadcast("message");
+            verify(healthyRemote).sendText("message"); verify(socket).close(any(CloseReason.class));
+            assertThat(registry.contains("7", socket)).isFalse();
+            assertThat(registry.contains("8", healthy)).isTrue();
+        }
+    }
+
+    @Test void failingOldConnectionCannotRemoveReplacement() throws Exception {
+        TokenSessionService auth = mock(TokenSessionService.class);
+        WebSocketSessionRegistry registry = new WebSocketSessionRegistry(auth, clock());
+        Session old = session(null, mock(RemoteEndpoint.Basic.class));
+        RemoteEndpoint.Basic replacementRemote = mock(RemoteEndpoint.Basic.class);
+        Session replacement = session(null, replacementRemote);
+        when(auth.isAdminSessionValid("old", 7L)).thenAnswer(call -> {
+            registry.open(principal("7", "new", 60), replacement);
+            throw new IllegalStateException("old identity failed");
+        });
+        when(auth.isAdminSessionValid("new", 7L)).thenReturn(true);
+        registry.open(principal("7", "old", 60), old);
+        assertThat(registry.sendTo("7", "message")).isFalse();
+        registry.close(old);
+        assertThat(registry.contains("7", replacement)).isTrue();
+        assertThat(registry.sendTo("7", "message")).isTrue();
+        verify(replacementRemote).sendText("message"); verify(replacement, never()).close(any(CloseReason.class));
     }
 
     private Clock clock() { return Clock.fixed(NOW, ZoneOffset.UTC); }

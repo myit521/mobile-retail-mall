@@ -3,6 +3,7 @@ package com.sky.inventory.internal.persistence;
 import com.sky.entity.StockCheckRecord;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -20,7 +21,7 @@ public interface StockCheckRecordMapper {
      * @param planId
      * @return
      */
-    @Select("select id, plan_id, product_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where plan_id = #{planId} order by create_time desc")
+    @Select("select id, plan_id, product_id, sku_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where plan_id = #{planId} order by create_time desc")
     List<StockCheckRecord> selectByPlanId(Long planId);
 
     /**
@@ -28,7 +29,7 @@ public interface StockCheckRecordMapper {
      * @param id
      * @return
      */
-    @Select("select id, plan_id, product_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where id = #{id}")
+    @Select("select id, plan_id, product_id, sku_id, system_stock, actual_stock, diff_quantity, status, create_time, update_time from stock_check_record where id = #{id}")
     StockCheckRecord selectById(Long id);
 
     /**
@@ -36,4 +37,7 @@ public interface StockCheckRecordMapper {
      * @param record
      */
     void update(StockCheckRecord record);
+
+    @Update("update stock_check_record set status = 1, update_time = now() where id = #{id} and status = 0")
+    int confirmPending(Long id);
 }

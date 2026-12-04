@@ -73,7 +73,7 @@ export const past30Day = () => {
 // 获取本周
 export const pastWeek = () => {
   let toData = new Date(new Date().toLocaleDateString()).getTime();
-  var nowDayOfWeek = new Date().getDay();
+  var nowDayOfWeek = new Date().getDay() || 7;
   const weekStartData = toData - (nowDayOfWeek - 1) * 24 * 60 * 60 * 1000;
   const weekEndData = toData + (7 - nowDayOfWeek) * 24 * 60 * 60 * 1000;
   let weekStart = dateFormat("YYYY-mm-dd", weekStartData);

@@ -68,10 +68,11 @@ export default {
     if (!this.remarkData) {
       return;
     }
-    this.remark = this.remarkData;
+    this.remark = this.remarkData();
     this.numVal = this.remark.length;
   },
   methods: {
+    ...mapState(['remarkData']),
     ...mapMutations(["setRemark"]),
     goBack() {
       uni.redirectTo({
@@ -80,10 +81,10 @@ export default {
     },
     // 保存返回订单页
     handleSaveRemark() {
+      this.setRemark(this.remark);
       uni.redirectTo({
         url: "/pages/order/index",
       });
-      this.setRemark(this.remark);
     },
     validateTextLength(value) {
       // 中文、中文标点、全角字符按1长度，英文、英文符号、数字按0.5长度计算

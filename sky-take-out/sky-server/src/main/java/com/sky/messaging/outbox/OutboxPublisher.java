@@ -34,7 +34,6 @@ import java.util.concurrent.TimeUnit;
 public class OutboxPublisher {
     private final OutboxEventMapper events;
     private final RabbitTemplate rabbit;
-    private final String workerId;
     private final Duration leaseDuration;
     private final Duration initialBackoff;
     private final Duration maxBackoff;
@@ -63,7 +62,10 @@ public class OutboxPublisher {
                            Duration confirmTimeout, int maxAttempts, int errorLength, Clock clock) {
         this.events = events;
         this.rabbit = rabbit;
-        this.workerId = workerId;
+        if (workerId == null || workerId.trim().isEmpty() || workerId.trim().length() > 64) {
+            throw new IllegalArgumentException("outbox worker-id must contain 1 to 64 characters");
+        }
+        log.debug("Outbox worker initialized, workerId={}", SafeLogIdentifier.forLog(workerId.trim(), 64));
         this.leaseDuration = leaseDuration;
         this.initialBackoff = initialBackoff;
         this.maxBackoff = maxBackoff;
@@ -126,7 +128,7 @@ public class OutboxPublisher {
 
     public OutboxEvent claim() {
         LocalDateTime now = LocalDateTime.now(clock);
-        return events.claimNext(workerId + "-" + UUID.randomUUID(), now, now.plus(leaseDuration));
+        return events.claimNext(UUID.randomUUID().toString().replace("-", ""), now, now.plus(leaseDuration));
     }
 
     private void recordFailure(OutboxEvent event, String error) {

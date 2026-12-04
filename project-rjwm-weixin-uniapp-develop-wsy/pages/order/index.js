@@ -4,10 +4,20 @@ import {
 } from 'vuex'
 import ProductDetail from "./components/dishDetail.vue" //商品明细
 import OrderRemark from "./components/dishInfo.vue" //订单补充信息
+import { previewOrder, submitOrderSubmit } from '../api/api.js'
 export default {
 	data() {
 		return {
 			orderDishPrice: 0,
+			preview: null,
+			previewLoading: false,
+			previewError: '',
+			previewVersion: 0,
+			pageUnloaded: false,
+			previewCartIds: [],
+			submitting: false,
+			submitted: false,
+			createdOrderId: null,
 			remark: '',//备注
 			// 已选商品数量
 			orderDishNumber: 0,
@@ -17,7 +27,7 @@ export default {
 	computed: {
 		// 商品数据
 		orderListDataes: function () {
-			return this.orderListData()
+			return this.preview ? this.preview.items : []
 		},
 		// 商品数据
 		orderDataes: function () {
@@ -64,22 +74,81 @@ export default {
 	},
 	onLoad() {
 		this.remark = this.remarkData()
-		this.init()
+		this.loadPreview()
+	},
+	onUnload() {
+		this.pageUnloaded = true
+		this.previewVersion++
+		this.preview = null
+		this.previewCartIds = []
+		this.previewLoading = false
 	},
 	methods: {
-		...mapState(['orderListData', 'remarkData']),
-		...mapMutations(['setRemark']),
-		init() {
-			this.computOrderInfo()
+		...mapState(['checkoutCartIds', 'remarkData']),
+		...mapMutations(['setRemark', 'setCheckoutCartIds']),
+		async loadPreview() {
+			if (this.pageUnloaded || this.submitting || this.submitted) return
+			const version = ++this.previewVersion
+			const ids = this.checkoutCartIds().slice()
+			this.preview = null
+			this.previewCartIds = []
+			this.orderDishPrice = this.orderDishNumber = 0
+			this.previewError = ''
+			this.previewLoading = true
+			try {
+				if (!ids.length) throw new Error('请先选择商品')
+				const response = await previewOrder({ cartIds: ids })
+				if (version !== this.previewVersion) return
+				if (response.code !== 1) throw new Error(response.msg || '结算信息加载失败')
+				this.preview = response.data
+				this.previewCartIds = ids
+				this.orderDishPrice = response.data.amount
+				this.orderDishNumber = response.data.totalCount
+			} catch (error) {
+				if (version === this.previewVersion) this.previewError = error.message || error.msg || (error.data && error.data.msg) || '结算信息加载失败'
+			} finally {
+				if (version === this.previewVersion) this.previewLoading = false
+			}
 		},
-		// 订单商品总价计算
-		computOrderInfo() {
-			let oriData = this.orderListDataes
-			this.orderDishNumber = this.orderDishPrice = 0
-			this.orderDishPrice = 0
-			oriData.map((n) => {
-				this.orderDishPrice += n.number * n.amount
-				this.orderDishNumber += n.number
+		async submitOrder() {
+			if (this.pageUnloaded || this.previewLoading || !this.preview || this.submitting || this.submitted) return
+			this.submitting = true
+			try {
+				const response = await submitOrderSubmit({
+					cartIds: this.previewCartIds.slice(),
+					amount: this.preview.amount,
+					payMethod: 1,
+					remark: this.remark,
+				})
+				if (response.code === 1) {
+					this.submitted = true
+					this.createdOrderId = response.data.id
+				}
+				if (this.pageUnloaded) return
+				if (response.code !== 1) throw new Error(response.msg || '订单创建失败，请重新确认')
+				this.setCheckoutCartIds([])
+				this.goCreatedOrder()
+			} catch (error) {
+				if (this.pageUnloaded) return
+				if (!this.submitted) {
+					this.previewVersion++
+					this.preview = null
+					this.previewCartIds = []
+					this.orderDishPrice = this.orderDishNumber = 0
+					this.previewError = error.message || error.msg || (error.data && error.data.msg) || '订单创建失败，请重新确认'
+				}
+				uni.showToast({ title: this.submitted ? '订单已创建，请查看订单详情' : this.previewError, icon: 'none' })
+			} finally {
+				if (!this.pageUnloaded) this.submitting = false
+			}
+		},
+		goCreatedOrder() {
+			if (this.pageUnloaded || !this.createdOrderId) return
+			uni.redirectTo({
+				url: `/pages/details/index?orderId=${this.createdOrderId}`,
+				fail: () => {
+					if (!this.pageUnloaded) uni.showToast({ title: '订单已创建，请重试查看详情', icon: 'none' })
+				},
 			})
 		},
 		// 返回上一级
@@ -94,15 +163,10 @@ export default {
 				}
 			})
 		},
-		// 当前阶段不开放支付能力，先保留订单确认页展示
-		payOrderHandle() {
-			uni.showToast({
-				title: '暂未开放支付功能',
-				icon: 'none',
-			})
-		},
 		// 进入备注页
 		goRemark() {
+			if (this.pageUnloaded || this.submitting || this.submitted) return
+			this.setRemark(this.remark)
 			uni.redirectTo({
 				url: '/pages/remark/index'
 			})

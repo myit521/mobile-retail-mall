@@ -13,7 +13,7 @@ import org.apache.ibatis.annotations.Select;
 import java.util.List;
 
 @Mapper
-public interface ProductMapper {
+public interface ProductMapper extends com.sky.product.api.ProductCatalog {
 
     /**
      * 根据分类id查询商品数量
@@ -88,8 +88,14 @@ public interface ProductMapper {
      */
     List<Product> selectByPhoneModelId(Long phoneModelId);
 
-    @Select("select id, name, stock, alert_threshold from product where id = #{id}")
+    @Select("select id, name, price, status, stock, alert_threshold from product where id = #{id}")
     Product selectProductById(Long id);
+
+    @Select("select * from product where id = #{id} for update")
+    Product selectProductForUpdate(Long id);
+
+    @org.apache.ibatis.annotations.Update("update product set price=#{price}, stock=#{stock} where id=#{productId}")
+    void updateSkuTotals(@Param("productId") Long productId, @Param("price") java.math.BigDecimal price, @Param("stock") Integer stock);
 
     List<ProductVO> searchByKeyword(@Param("keyword") String keyword);
 

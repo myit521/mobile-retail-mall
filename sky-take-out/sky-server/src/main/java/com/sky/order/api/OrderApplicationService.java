@@ -4,18 +4,22 @@ import com.sky.dto.*;
 import com.sky.result.PageResult;
 import com.sky.result.Result;
 import com.sky.vo.OrderPaymentVO;
+import com.sky.vo.OrderPreviewVO;
 import com.sky.vo.OrderStatisticsVO;
 import com.sky.vo.OrderSubmitVO;
 import com.sky.vo.OrderVO;
 
 public interface OrderApplicationService {
     /** Atomically marks a verified payment; only the transition winner receives an event payload. */
-    com.sky.order.api.event.OrderPaidMessage completeVerifiedPayment(String orderNumber, java.math.BigDecimal amount);
+    PaymentCompletion completeVerifiedPayment(String orderNumber, java.math.BigDecimal amount);
+    OrderPreviewVO preview(OrderPreviewDTO request);
     OrderSubmitVO submit(OrdersSubmitDTO ordersSubmitDTO);
 
     PageResult pageQuery4User(OrdersPageQueryDTO ordersPageQueryDTO);
 
     OrderVO show(Long id);
+
+    OrderVO showForAdmin(Long id);
 
     Result userCancel(Long id);
 

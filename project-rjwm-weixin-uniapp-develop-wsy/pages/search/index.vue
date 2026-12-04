@@ -102,16 +102,24 @@ export default {
       loading: false,
       hasSearched: false,
       debounceTimer: null,
+      searchGeneration: 0,
+      pageUnloaded: false,
     }
   },
   onLoad() {
+    this.pageUnloaded = false
     this.loadHistory()
   },
   onUnload() {
+    this.pageUnloaded = true
+    this.searchGeneration++
     this.clearDebounce()
   },
   methods: {
     handleInput(event) {
+      if (this.pageUnloaded) return
+      this.searchGeneration++
+      this.loading = false
       this.keyword = event.detail.value || ""
       this.clearDebounce()
       if (!this.keyword.trim()) {
@@ -128,8 +136,13 @@ export default {
       this.runSearch(this.keyword)
     },
     async runSearch(keyword) {
+      if (this.pageUnloaded) return
+      this.clearDebounce()
+      const generation = ++this.searchGeneration
+      const isCurrent = () => !this.pageUnloaded && generation === this.searchGeneration
       const value = (keyword || "").trim()
       if (!value) {
+        this.loading = false
         this.resultList = []
         this.hasSearched = false
         return
@@ -138,6 +151,7 @@ export default {
       this.loading = true
       try {
         const res = await searchProducts({ keyword: value })
+        if (!isCurrent()) return
         this.resultList = Array.isArray(res.data)
           ? res.data.map((item) => ({
               ...item,
@@ -147,6 +161,7 @@ export default {
         this.hasSearched = true
         this.saveHistory(value)
       } catch (error) {
+        if (!isCurrent()) return
         this.resultList = []
         this.hasSearched = true
         uni.showToast({
@@ -154,7 +169,7 @@ export default {
           icon: "none",
         })
       } finally {
-        this.loading = false
+        if (isCurrent()) this.loading = false
       }
     },
     selectProduct(product) {

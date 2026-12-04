@@ -18,6 +18,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.validation.BindException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -27,7 +31,9 @@ import javax.validation.ConstraintViolationException;
 @Slf4j
 public class GlobalExceptionHandler {
     @ExceptionHandler({MethodArgumentNotValidException.class, ConstraintViolationException.class,
-            NumberFormatException.class, IllegalArgumentException.class})
+            NumberFormatException.class, IllegalArgumentException.class,
+            MissingServletRequestParameterException.class, TypeMismatchException.class,
+            BindException.class, HttpMessageNotReadableException.class})
     public ResponseEntity<ErrorResponse> validation(Exception exception) {
         String message = exception instanceof MethodArgumentNotValidException valid && valid.getBindingResult().hasErrors()
                 ? valid.getBindingResult().getAllErrors().get(0).getDefaultMessage() : MessageConstant.INVALID_PARAM;
@@ -39,7 +45,9 @@ public class GlobalExceptionHandler {
             AccountNotFoundException.class, AccountLockedException.class, TooManyAttemptsException.class})
     public ResponseEntity<ErrorResponse> authentication(BaseException exception) {
         log.warn("authentication failed, errorType={}", exception.getClass().getSimpleName());
-        return error(HttpStatus.UNAUTHORIZED, ErrorCode.AUTHENTICATION_ERROR, safeBusinessMessage(exception));
+        String message = exception instanceof AccountNotFoundException || exception instanceof PasswordErrorException
+                ? MessageConstant.LOGIN_FAILED : safeBusinessMessage(exception);
+        return error(HttpStatus.UNAUTHORIZED, ErrorCode.AUTHENTICATION_ERROR, message);
     }
 
     @ExceptionHandler(SecurityException.class)
