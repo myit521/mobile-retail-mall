@@ -87,6 +87,13 @@ fixed login bug
 git config core.hooksPath .githooks
 ```
 
+## 推送前测试
+
+每次 `git push` 前会自动运行一次**完整测试**（`mvn -B -f sky-take-out/pom.xml verify`，含单元测试、集成测试、架构规则、契约测试）。测试失败或前置条件不满足（未装 Maven、Docker 未运行）时**阻止推送**。
+
+- 正常推送：直接 `git push`（会自动先跑完整测试）。
+- 紧急跳过：`git push --no-verify` 或 `SKIP_TESTS=1 git push`。
+
 ## 参考
 
 - [Conventional Commits](https://www.conventionalcommits.org/)
