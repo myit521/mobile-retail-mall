@@ -1,0 +1,40 @@
+#!/bin/sh
+# pre-push: 推送前强制运行完整测试（mvn verify，含 Testcontainers 集成测试）
+# 跳过：git push --no-verify  或  SKIP_TESTS=1 git push
+
+# 消费 stdin 中的 push refs 信息（避免管道残留）
+cat >/dev/null 2>&1
+
+[ "$SKIP_TESTS" = "1" ] && { echo "⚠ SKIP_TESTS=1，跳过完整测试"; exit 0; }
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# 1. 检查 Maven
+if ! command -v mvn >/dev/null 2>&1; then
+  echo "✗ 未找到 mvn 命令，无法运行完整测试"
+  echo "  请安装 Maven 3.8+ 并加入 PATH 后重试"
+  echo "  紧急跳过：git push --no-verify"
+  exit 1
+fi
+
+# 2. 检查 Docker（Testcontainers 集成测试依赖）
+if ! docker info >/dev/null 2>&1; then
+  echo "✗ Docker 未运行，Testcontainers 集成测试会失败"
+  echo "  请先启动 Docker Desktop 后重试"
+  echo "  紧急跳过：git push --no-verify"
+  exit 1
+fi
+
+# 3. 运行完整测试
+echo "==> 运行完整测试：mvn -B -f sky-take-out/pom.xml verify"
+mvn -B -f sky-take-out/pom.xml verify
+RC=$?
+
+if [ $RC -ne 0 ]; then
+  echo "✗ 完整测试失败（exit $RC），已阻止推送"
+  echo "  修复失败用例后重试，或紧急跳过：git push --no-verify"
+  exit 1
+fi
+
+echo "✓ 完整测试通过，允许推送"
+exit 0
