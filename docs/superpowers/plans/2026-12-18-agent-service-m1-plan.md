@@ -860,7 +860,8 @@ git commit -m "chore(agent): wire compose, ci and docs for m1"
 
 ## 执行说明
 
-- **先调用技能**：实现前先加载 `superpowers:test-driven-development`；执行方式使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans`。若环境同时提供 `opsx:*` / `spec-dev-bridge` 技能，可在不改变本计划工件的前提下配合使用；若 Skill 工具不可用，直接读取本机技能文件并遵守同样规则。
+- **先审查方案**：第一个任务是重新审查本设计文档与 M1 计划（对照真实代码、架构约束、越权/脱敏/接口一致性），输出审查发现与修改建议，等用户确认后再进入编码；审查阶段可对本计划的既定决策提出异议或更简单的替代方案。
+- **先调用技能**：实现前先加载 `superpowers:test-driven-development`；执行方式使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans`。若环境同时提供 `opsx:*` / `spec-dev-bridge` 技能，可在不改变本计划工件的前提下配合使用；技能不在 Skill 列表中时直接读取本机技能文件并遵守同样规则，不要为此安装或改配置。
 - 本计划分 10 个任务，任务间按顺序依赖（Task 1/2 是领域前置；Task 3 是 agent 基础；Task 4 依赖 1/2/3；Task 5/6 依赖 3；Task 7/8 可与 4–6 并行开发但需以设计契约为准；Task 9 依赖 5/6；Task 10 收尾）。
 - 每个任务结束提交一次，使用 Conventional Commits；`feat(agent)` / `feat(order)` / `feat(product)` / `feat(miniapp)` / `chore(agent)`。
 - 如本机没有 SiliconFlow API Key，所有自动化测试使用 mock，不阻塞开发；联调时再配置环境变量。
