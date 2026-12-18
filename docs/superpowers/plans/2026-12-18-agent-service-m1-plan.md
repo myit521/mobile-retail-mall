@@ -21,6 +21,7 @@
 - 内部工具 API 不接受 `userId` 入参；唯一身份来源是 `X-Agent-Assertion`（`sub`），缺失即失败关闭。
 - 环境变量/密钥只使用占位符，不提交真实值。
 - 提交遵守 `COMMIT_CONVENTION.md`（`type(scope): subject`，≤100 字符，不以句号结尾）；`.githooks/commit-msg` 已启用；`.githooks/pre-push` 会运行 `mvn -B -f sky-take-out/pom.xml verify`（需 Docker 运行）。
+- 实现阶段必须使用 **`superpowers:test-driven-development`** 技能（若当前会话 Skill 工具未列出该技能，直接阅读 `C:\Users\17148\.claude\plugins\cache\claude-plugins-official\superpowers\7.0.2\skills\test-driven-development\SKILL.md` 并严格执行）：先写最小失败测试 → **实际运行并看到预期失败** → 最小实现 → 运行通过 → 重构 → 再跑全量测试；未看到测试失败不得写生产代码，不得先写实现再补测试。
 - 每个任务先写失败测试再实现（TDD），任务结束单独提交。
 
 ## Review Focus
@@ -859,7 +860,9 @@ git commit -m "chore(agent): wire compose, ci and docs for m1"
 
 ## 执行说明
 
+- **先调用技能**：实现前先加载 `superpowers:test-driven-development`；执行方式使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans`。若环境同时提供 `opsx:*` / `spec-dev-bridge` 技能，可在不改变本计划工件的前提下配合使用；若 Skill 工具不可用，直接读取本机技能文件并遵守同样规则。
 - 本计划分 10 个任务，任务间按顺序依赖（Task 1/2 是领域前置；Task 3 是 agent 基础；Task 4 依赖 1/2/3；Task 5/6 依赖 3；Task 7/8 可与 4–6 并行开发但需以设计契约为准；Task 9 依赖 5/6；Task 10 收尾）。
 - 每个任务结束提交一次，使用 Conventional Commits；`feat(agent)` / `feat(order)` / `feat(product)` / `feat(miniapp)` / `chore(agent)`。
 - 如本机没有 SiliconFlow API Key，所有自动化测试使用 mock，不阻塞开发；联调时再配置环境变量。
 - 如 Docker 未运行，`mvn verify` 的 Testcontainers 集成测试会失败；请先启动 Docker Desktop。仅 docs 提交可用 `git push --no-verify`，代码任务不得跳过测试。
+- TDD 铁律：没有先失败过的测试，就不写生产代码；测试通过后仍要跑项目全量测试（`mvn -B -f sky-take-out/pom.xml verify` / `pytest`），并报告任何失败。
